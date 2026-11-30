@@ -5,9 +5,7 @@
 // B-roll, Lottie…) are rendered by Remotion – just for the seconds where they appear –
 // as transparent ProRes 4444 clips and composited on top.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {spawn, spawnSync} from 'node:child_process';
 
 // ffmpeg >= 7 reads an option's value from a file with "-/option file"; -filter_complex_script was removed in 7.x/8.
@@ -31,7 +29,7 @@ import {capSrcToTl, layoutSegments, mergeGrade, placedCaptions, placedZooms, pro
 import {FFMPEG} from './media';
 import {getBundle} from './render';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import {config, ROOT as root} from './config.mjs';
 const FAST_FX = new Set(['bw', 'sepia', 'blur', 'grain', 'letterbox', 'punch']);
 const NATIVE_OVERLAYS = new Set(['progress']);
 
@@ -389,7 +387,8 @@ async function renderOverlayClips(p: Project, mediaBase: string, dir: string, on
 export async function fastExport(p: Project, opts: {output: string; mediaBase: string; dataDir: string; lutDir: string}, onProgress: (k: number, stage: string) => void) {
   const blockers = fastRenderBlockers(p);
   if (blockers.length) throw new Error(`fast export not possible: ${blockers.join('; ')}`);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fast-'));
+  fs.mkdirSync(config.tmpDir, {recursive: true});
+  const tmp = fs.mkdtempSync(path.join(config.tmpDir, 'fast-'));
   try {
     onProgress(0.01, 'graphics');
     const t0 = Date.now();
@@ -405,7 +404,7 @@ export async function fastExport(p: Project, opts: {output: string; mediaBase: s
     const {inputs, graph, hasAudio, duration} = buildGraph(p, {assFile, fontsDir, lutDir: opts.lutDir, overlays, logo});
     const scriptFile = path.join(tmp, 'graph.txt');
     fs.writeFileSync(scriptFile, graph);
-    const enc = process.env.FAST_ENCODER ?? (process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
+    const enc = config.videoEncoder;
     const vcodec = enc === 'libx264' ? ['-c:v', 'libx264', '-preset', process.env.X264_PRESET ?? 'fast', '-crf', '18'] : ['-c:v', enc, '-b:v', p.width >= 3000 ? '40M' : '12M'];
     fs.mkdirSync(path.dirname(opts.output), {recursive: true});
     const args = ['-y', '-v', 'error', '-progress', 'pipe:1', ...inputs, ...filterScriptArgs(scriptFile), '-map', '[vout]', ...(hasAudio ? ['-map', '[aout]', '-c:a', 'aac', '-b:a', '192k'] : []), ...vcodec, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-t', n(duration), opts.output];

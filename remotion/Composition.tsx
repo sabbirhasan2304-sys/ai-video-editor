@@ -10,7 +10,7 @@ loadFonts();
 
 export interface StudioProps {
   project: Project;
-  mediaBase: string; // e.g. "/media" in the editor, "http://localhost:4000/media" when rendering
+  mediaBase: string; // e.g. "/media" in the editor, "<server URL>/media" when rendering
   /** 'overlays' renders only graphics on a transparent background (used by the fast ffmpeg export) */
   layer?: 'all' | 'overlays';
   [key: string]: unknown;
@@ -662,7 +662,7 @@ const Captions: React.FC<{captions: PlacedCaption[]; style: CaptionStyle; t: num
         {background: 'rgba(255,255,255,0.14)', backdropFilter: `blur(${18 * u}px)`, WebkitBackdropFilter: `blur(${18 * u}px)`, border: `${2 * u}px solid rgba(255,255,255,0.35)`, borderRadius: 22 * u, padding: `${12 * u}px ${28 * u}px`, textShadow: '0 2px 8px rgba(0,0,0,.35)', WebkitTextStroke: undefined, fontWeight: style.weight ?? 700},
       );
     case 'tag':
-      // sticker tags (BD agency look): every word on a dark chip, the spoken one on a tilted highlight chip
+      // sticker tags: every word on a dark chip, the spoken one on a tilted highlight chip
       return box(
         words.map((w, i) => (
           <span key={i} style={{display: 'inline-block', margin: `${0.06 * size}px ${0.07 * size}px`, padding: `${0.02 * size}px ${0.22 * size}px`, borderRadius: 0.16 * size, background: i === cur ? style.highlight : 'rgba(10,10,14,0.82)', color: i === cur ? '#0b0b0b' : style.color, transform: i === cur ? `rotate(-3deg) scale(${1 + 0.12 * wordPop(i)})` : undefined, boxShadow: i === cur ? `0 ${8 * u}px ${20 * u}px rgba(0,0,0,.45)` : undefined, textShadow: 'none'}}>

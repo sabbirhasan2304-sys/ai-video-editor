@@ -8,7 +8,7 @@ const Root: React.FC = () =>
   React.createElement(Composition<any, StudioProps>, {
     id: 'Studio',
     component: StudioComposition,
-    defaultProps: {project: emptyProject('default', 'Untitled'), mediaBase: 'http://localhost:4000/media'},
+    defaultProps: {project: emptyProject('default', 'Untitled'), mediaBase: '/media'}, // always replaced by the server's inputProps
     calculateMetadata: ({props}: {props: StudioProps}) => ({
       width: props.project.width,
       height: props.project.height,

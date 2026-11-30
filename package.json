@@ -3,18 +3,23 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "AI-agent-driven video editor built on Remotion + ffmpeg, controllable by Claude via MCP",
+  "description": "AI-agent-driven video editor (ffmpeg + Remotion) that Claude or any MCP client can control",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/setup.mjs --check",
+    "start": "node scripts/start.mjs",
     "dev": "concurrently -n server,web \"npm:server\" \"npm:web\"",
     "server": "tsx watch server/index.ts",
     "web": "vite",
     "build": "vite build",
     "mcp": "tsx mcp/index.ts",
     "typecheck": "tsc --noEmit",
-    "start": "vite build && tsx server/index.ts",
-    "smoke": "tsx scripts/mcp-smoke.ts /tmp",
-    "setup:mac": "bash scripts/setup-mac.sh",
-    "feature-test": "tsx scripts/feature-test.ts /tmp"
+    "test": "node --import tsx --test \"tests/**/*.test.ts\"",
+    "smoke": "tsx scripts/mcp-smoke.ts",
+    "feature-test": "tsx scripts/feature-test.ts"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@fontsource/anek-bangla": "^5.3.0",

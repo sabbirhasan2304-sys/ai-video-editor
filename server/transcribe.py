@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Transcribe a media file with word timestamps. Prints JSON to stdout.
 
-Tries, in order: mlx-whisper (fastest on Apple Silicon), faster-whisper, openai-whisper.
-Usage: transcribe.py <file> [language] [model]
+Tries, in order:
+  1. a custom engine, if STUDIO_ASR_SCRIPT points at one (see custom_transcribe below)
+  2. whisper.cpp (`whisper-cli` + a ggml model at WHISPER_CPP_MODEL), if both exist
+  3. mlx-whisper (fastest on Apple Silicon), faster-whisper, openai-whisper - whichever is installed
+Usage: transcribe.py <file> [language|auto] [model]
+Settings come from the Studio server: WHISPER_CLI, WHISPER_CPP_MODEL, FFMPEG, STUDIO_ASR_SCRIPT.
 """
 import json
 import sys
@@ -14,8 +18,12 @@ import shutil
 import subprocess
 import tempfile
 
-PIPE = os.environ.get("PIPELINE_DIR", "/Volumes/ADATA LEGEN/Video Production/04-pipeline")
-GGML = os.environ.get("WHISPER_CPP_MODEL", os.path.join(PIPE, "models", "ggml-large-v3-turbo.bin"))
+GGML = os.environ.get("WHISPER_CPP_MODEL", "")
+CLI = os.environ.get("WHISPER_CLI", "whisper-cli")
+FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
+# Optional: your own transcription script. Called as  <python> <script> <media file> <output prefix>  and expected to
+# write <prefix>.json ([{s, e, text}]) and <prefix>.words.json ([{s, e, w}]) - e.g. a fine-tuned model for one language.
+CUSTOM = os.environ.get("STUDIO_ASR_SCRIPT", "")
 
 
 def group_words(words, gap=0.6, max_words=12):
@@ -34,57 +42,69 @@ def group_words(words, gap=0.6, max_words=12):
     return [{"start": g[0]["start"], "end": g[-1]["end"], "text": " ".join(x["word"] for x in g), "words": g} for g in segs]
 
 
+def whisper_cpp():
+    """(cli path, model path) when whisper.cpp is usable, else None."""
+    cli = shutil.which(CLI) or (CLI if os.path.isfile(CLI) else None)
+    if cli and GGML and os.path.exists(GGML):
+        return cli, GGML
+    return None
+
+
 def detect_language(path, tmp):
-    """Pick the caption language from the audio (user rule 2026-11-14: English video -> English subtitles,
-    Bangla video -> Bangla subtitles). Whisper often mislabels Bangla as 'en' or 'hi' but with LOW confidence,
-    so 'en' is accepted only when it is confident; South-Asian guesses and unsure results mean Bangla."""
-    cli = shutil.which("whisper-cli") or "/opt/homebrew/bin/whisper-cli"
-    if not (os.path.exists(GGML) and os.path.exists(cli)):
-        return "bn"
+    """Language code detected by whisper.cpp from the first 30 s, or None (= let the engine decide)."""
+    wc = whisper_cpp()
+    if not wc:
+        return None
+    cli, model = wc
     wav = os.path.join(tmp, "detect.wav")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "0", "-t", "30", "-i", path, "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
-    r = subprocess.run([cli, "-m", GGML, "-l", "auto", "-dl", "-f", wav], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", "0", "-t", "30", "-i", path, "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
+    r = subprocess.run([cli, "-m", model, "-l", "auto", "-dl", "-f", wav], capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = re.search(r"auto-detected language: (\w+) \(p = ([\d.]+)\)", r.stderr + r.stdout)
     if not m:
-        return "bn"
+        return None
     code, prob = m.group(1), float(m.group(2))
     sys.stderr.write(f"detected language {code} p={prob:.2f}\n")
-    if code == "en":
-        return "en" if prob >= 0.6 else "bn"
-    if code in ("bn", "hi", "as", "ur", "ne", "mr", "sa", "or", "pa"):
-        return "bn"
-    return code if prob >= 0.8 else "bn"
+    return code if prob >= 0.5 else None
+
+
+def custom_transcribe(path, lang, tmp):
+    if not (CUSTOM and os.path.exists(CUSTOM)):
+        return None
+    pre = os.path.join(tmp, "custom")
+    r = subprocess.run([sys.executable, CUSTOM, path, pre], capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(pre + ".json"):
+        sys.stderr.write(f"custom engine failed: {r.stderr[-500:]}\n")
+        return None
+    chunks = json.load(open(pre + ".json", encoding="utf-8"))
+    words = json.load(open(pre + ".words.json", encoding="utf-8")) if os.path.exists(pre + ".words.json") else []
+    out = []
+    for c in chunks:
+        ws = [{"start": w["s"], "end": w["e"], "word": w["w"]} for w in words if c["s"] - 0.01 <= w["s"] < c["e"] + 0.01]
+        out += group_words(ws, gap=0.35, max_words=8) if ws else [{"start": c["s"], "end": c["e"], "text": c["text"].strip(), "words": []}]
+    return {"engine": f"custom ({os.path.basename(CUSTOM)})", "language": lang, "segments": out}
 
 
 def local_transcribe(path, lang):
     tmp = tempfile.mkdtemp(prefix="studio-asr-")
     try:
-        if not lang:
-            lang = detect_language(path, tmp)
-        bn_script = os.path.join(PIPE, "scripts", "bn_asr.py")
-        if lang == "bn" and os.path.exists(bn_script):
-            pre = os.path.join(tmp, "bn")
-            r = subprocess.run([sys.executable, "-I", bn_script, path, pre], capture_output=True, text=True)
-            if r.returncode == 0 and os.path.exists(pre + ".json"):
-                chunks = json.load(open(pre + ".json", encoding="utf-8"))
-                words = json.load(open(pre + ".words.json", encoding="utf-8"))
-                out = []
-                for c in chunks:
-                    ws = [{"start": w["s"], "end": w["e"], "word": w["w"]} for w in words if c["s"] - 0.01 <= w["s"] < c["e"] + 0.01]
-                    out += group_words(ws, gap=0.35, max_words=8) if ws else [{"start": c["s"], "end": c["e"], "text": c["text"].strip(), "words": []}]
-                return {"engine": "bn_asr (BengaliAI whisper-medium, local)", "language": "bn", "segments": out}
-        cli = shutil.which("whisper-cli") or "/opt/homebrew/bin/whisper-cli"
-        if os.path.exists(GGML) and os.path.exists(cli):
+        custom = custom_transcribe(path, lang, tmp)
+        if custom is not None:
+            return custom
+        wc = whisper_cpp()
+        if wc:
+            cli, model = wc
+            if not lang:
+                lang = detect_language(path, tmp)
             wav = os.path.join(tmp, "a.wav")
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
+            subprocess.run([FFMPEG, "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
             pre = os.path.join(tmp, "w")
-            subprocess.run([cli, "-m", GGML, "-l", lang or "auto", "-ml", "1", "-sow", "-oj", "-np", "-of", pre, "-f", wav],
+            subprocess.run([cli, "-m", model, "-l", lang or "auto", "-ml", "1", "-sow", "-oj", "-np", "-of", pre, "-f", wav],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
             if os.path.exists(pre + ".json"):
                 j = json.loads(open(pre + ".json", encoding="utf-8", errors="replace").read())
                 words = [{"start": t["offsets"]["from"] / 1000, "end": t["offsets"]["to"] / 1000, "word": t["text"].strip()}
                          for t in j.get("transcription", []) if t["text"].strip()]
-                return {"engine": "whisper.cpp large-v3-turbo (local)", "language": lang, "segments": group_words(words)}
+                return {"engine": f"whisper.cpp ({os.path.basename(model)})", "language": lang, "segments": group_words(words)}
     except Exception as e:  # fall back to the Python Whisper engines below
         sys.stderr.write(f"local engine failed: {e}\n")
     finally:
@@ -98,9 +118,7 @@ def main():
     model = sys.argv[3] if len(sys.argv) > 3 else "large-v3"
     errors = []
 
-    # Local engines first: they use models already downloaded on this Mac (ADATA drive), so nothing new is fetched.
-    #  * Bangla -> bn_asr.py (BengaliAI fine-tuned Whisper-medium; far better than large-v3 on conversational Bangla)
-    #  * other languages -> whisper.cpp (whisper-cli) with the local ggml large-v3-turbo model
+    # Local engines first (a custom script, then whisper.cpp): they use models already on disk, so nothing is downloaded.
     local = local_transcribe(path, lang)
     if local is not None:
         print(json.dumps(local, ensure_ascii=False))
@@ -163,7 +181,9 @@ def main():
     except ImportError as e:
         errors.append(f"openai-whisper: {e}")
 
-    print(json.dumps({"error": "No Whisper engine installed. On a Mac run: pip install mlx-whisper", "details": errors}))
+    print(json.dumps({"error": "No Whisper engine is installed, so automatic captions are off. Install one "
+                      "(pip install faster-whisper, or mlx-whisper on Apple Silicon) or import an SRT file instead.",
+                      "details": errors}))
     sys.exit(2)
 
 

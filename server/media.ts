@@ -1,12 +1,13 @@
 // ffmpeg / ffprobe helpers: probing, thumbnails, waveform peaks, frame grabs,
 // silence + scene detection, scopes. Everything an agent needs to "see" footage.
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {Asset, AssetKind} from '../shared/types';
+import {config} from './config.mjs';
 
-export const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
-export const FFPROBE = process.env.FFPROBE ?? 'ffprobe';
+export const FFMPEG = config.ffmpeg;
+export const FFPROBE = config.ffprobe;
 
 export function run(cmd: string, args: string[], opts: {input?: Buffer} = {}): Promise<{stdout: Buffer; stderr: string}> {
   return new Promise((resolve, reject) => {
@@ -15,13 +16,20 @@ export function run(cmd: string, args: string[], opts: {input?: Buffer} = {}): P
     let err = '';
     p.stdout.on('data', (d) => out.push(d));
     p.stderr.on('data', (d) => (err += d.toString()));
-    p.on('error', reject);
+    p.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new Error(`"${cmd}" was not found. Install it (run: npm run doctor) or set its path in .env.`) : e));
     p.on('close', (code) => {
       if (code === 0) resolve({stdout: Buffer.concat(out), stderr: err});
       else reject(new Error(`${cmd} exited ${code}: ${err.slice(-800)}`));
     });
     if (opts.input) p.stdin.end(opts.input);
   });
+}
+
+let filterList: string | null = null;
+/** Whether this ffmpeg build has a filter (e.g. drawtext needs freetype, ass needs libass). */
+export function hasFilter(name: string): boolean {
+  if (filterList === null) filterList = spawnSync(FFMPEG, ['-hide_banner', '-filters'], {encoding: 'utf8'}).stdout ?? '';
+  return new RegExp(`\\s${name}\\s`).test(filterList);
 }
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
@@ -100,13 +108,16 @@ export async function grabFrame(file: string, t: number, width = 960): Promise<B
 
 /** A grid of frames between two source times, labelled with timestamps – one image an agent can read at a glance. */
 export async function contactSheet(items: {file: string; t: number; label: string}[], cols = 4, width = 360): Promise<Buffer> {
-  const tmp = await fs.mkdtemp(path.join((await import('node:os')).tmpdir(), 'sheet-'));
+  await fs.mkdir(config.tmpDir, {recursive: true});
+  const tmp = await fs.mkdtemp(path.join(config.tmpDir, 'sheet-'));
   const H = Math.round((width * 9) / 32) * 2;
   try {
     await Promise.all(
       items.map((it, i) => {
         const label = it.label.replace(/[:']/g, (c) => '\\' + c);
-        return run(FFMPEG, ['-y', '-v', 'error', '-ss', Math.max(0, it.t).toFixed(3), '-i', it.file, '-frames:v', '1', '-vf', `scale=w='trunc(min(${width}\\,iw*${H}/ih)/2)*2':h='trunc(min(${H}\\,ih*${width}/iw)/2)*2',pad=${width}:${H}:(ow-iw)/2:(oh-ih)/2,drawtext=text='${label}':x=8:y=8:fontsize=20:fontcolor=white:box=1:boxcolor=black@0.6`, path.join(tmp, `f${String(i).padStart(3, '0')}.jpg`)]);
+        // timestamp labels need drawtext (freetype); some ffmpeg builds lack it, then the sheet has no labels
+        const text = hasFilter('drawtext') ? `,drawtext=text='${label}':x=8:y=8:fontsize=20:fontcolor=white:box=1:boxcolor=black@0.6` : '';
+        return run(FFMPEG, ['-y', '-v', 'error', '-ss', Math.max(0, it.t).toFixed(3), '-i', it.file, '-frames:v', '1', '-vf', `scale=w='trunc(min(${width}\\,iw*${H}/ih)/2)*2':h='trunc(min(${H}\\,ih*${width}/iw)/2)*2',pad=${width}:${H}:(ow-iw)/2:(oh-ih)/2${text}`, path.join(tmp, `f${String(i).padStart(3, '0')}.jpg`)]);
       }),
     );
     const rows = Math.ceil(items.length / cols);
@@ -179,6 +190,6 @@ export async function enhanceVoice(file: string, out: string, strength = 0.5): P
 
 /** 720p editing proxy with frequent keyframes so scrubbing in the browser is smooth. */
 export async function makeProxy(file: string, out: string, height = 720): Promise<void> {
-  const enc = process.platform === 'darwin' ? ['-c:v', 'h264_videotoolbox', '-b:v', '4M'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26'];
+  const enc = config.videoEncoder === 'libx264' ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26'] : ['-c:v', config.videoEncoder, '-b:v', '4M'];
   await run(FFMPEG, ['-y', '-v', 'error', '-i', file, '-vf', `scale=-2:${height}`, ...enc, '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out]);
 }

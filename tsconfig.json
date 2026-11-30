@@ -9,8 +9,25 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["shared", "remotion", "server", "mcp", "web"]
+  "include": [
+    "shared",
+    "remotion",
+    "server",
+    "mcp",
+    "web",
+    "scripts",
+    "tests",
+    "vite.config.ts"
+  ]
 }

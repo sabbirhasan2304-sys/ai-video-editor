@@ -1,18 +1,16 @@
 // Server-side rendering with Remotion: full exports and single "what the viewer sees" stills.
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
 import {bundle} from '@remotion/bundler';
 import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import type {Project} from '../shared/types';
 import {run, FFMPEG} from './media';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import {config, ROOT as root} from './config.mjs';
 let bundlePromise: Promise<string> | null = null;
 
 export function getBundle(): Promise<string> {
   if (!bundlePromise) {
-    bundlePromise = bundle({entryPoint: path.join(root, 'remotion/index.ts'), onProgress: () => undefined}).catch((e) => {
+    bundlePromise = bundle({entryPoint: path.join(root, 'remotion', 'index.ts'), outDir: config.bundleDir, onProgress: () => undefined}).catch((e) => {
       bundlePromise = null;
       throw e;
     });

@@ -6,7 +6,7 @@ import {Clapperboard, RefreshCw, Download, ExternalLink, FolderOpen, Loader2, Ro
 
 interface SbJob {id: string; modified: number; width?: number; height?: number; fps?: number; duration?: number; title?: string; broken?: boolean}
 interface SbRender {id: string; job: string; status: 'queued' | 'running' | 'done' | 'error' | 'cancelled'; progress: number; file: string; started: number; ended?: number; message?: string}
-interface SbState {status: string; port: number; jobs: SbJob[]; renders: SbRender[]}
+interface SbState {status: string; port: number; dir?: string; jobs: SbJob[]; renders: SbRender[]}
 
 const STATUS_TEXT: Record<string, string> = {
   running: 'চালু আছে',
@@ -14,7 +14,8 @@ const STATUS_TEXT: Record<string, string> = {
   starting: 'চালু হচ্ছে…',
   stopped: 'বন্ধ',
   error: 'সমস্যা হয়েছে',
-  missing: 'স্টোরিবোর্ড ইঞ্জিন পাওয়া যায়নি',
+  missing: 'storyboard project not found',
+  disabled: 'off (STORYBOARD_DIR not set)',
 };
 
 export function StoryboardPane() {
@@ -61,7 +62,7 @@ export function StoryboardPane() {
     }
   };
   const ready = st?.status === 'running' || st?.status === 'external';
-  const url = st ? `http://localhost:${st.port}/${current}` : '';
+  const url = st ? `${window.location.protocol}//${window.location.hostname}:${st.port}/${current}` : '';
   const active = (st?.renders ?? []).filter((r) => r.status === 'running');
 
   return (
@@ -98,10 +99,10 @@ export function StoryboardPane() {
             <ExternalLink size={13} /> নতুন ট্যাবে
           </button>
           <button className="ghost" onClick={() => setShowLog((v) => !v)}>লগ</button>
-          {!ready && st?.status !== 'starting' && st?.status !== 'missing' && (
+          {!ready && st?.status !== 'starting' && st?.status !== 'missing' && st?.status !== 'disabled' && (
             <button onClick={() => api('POST', '/api/storyboards/restart').then(refresh)}>চালু করো</button>
           )}
-          <button className="primary" disabled={!current || st?.status === 'missing'} onClick={() => api('POST', '/api/storyboards/render', {job: current}).then(refresh)}>
+          <button className="primary" disabled={!current || st?.status === 'missing' || st?.status === 'disabled'} onClick={() => api('POST', '/api/storyboards/render', {job: current}).then(refresh)}>
             <Download size={13} /> রেন্ডার করো
           </button>
         </div>
@@ -114,8 +115,10 @@ export function StoryboardPane() {
                 <>
                   <Loader2 className="spin" size={22} /> প্রিভিউ ইঞ্জিন চালু হচ্ছে, প্রথমবার ২০–৪০ সেকেন্ড লাগতে পারে…
                 </>
+              ) : st?.status === 'disabled' ? (
+                'Storyboards are optional and off. To use them, set STORYBOARD_DIR in .env to a Remotion project folder (with src/index.ts and node_modules) and restart Studio.'
               ) : st?.status === 'missing' ? (
-                'ADATA LEGEN → Video Production → 04-pipeline → reel-template ফোল্ডার পাওয়া যায়নি। ড্রাইভ কানেক্ট আছে কিনা দেখুন।'
+                `No Remotion project found at STORYBOARD_DIR (${st.dir ?? ''}): it needs src/index.ts and node_modules/.bin/remotion (run npm install there).`
               ) : !current ? (
                 'বাঁ দিক থেকে একটা জব বেছে নিন।'
               ) : (
@@ -157,7 +160,7 @@ export function StoryboardPane() {
                   </button>
                 )}
                 {r.status === 'done' && (
-                  <button className="ghost icon" title="Finder-এ দেখাও" onClick={() => api('POST', '/api/storyboards/reveal', {id: r.id})}>
+                  <button className="ghost icon" title="Show in file manager" onClick={() => api('POST', '/api/storyboards/reveal', {id: r.id})}>
                     <FolderOpen size={12} />
                   </button>
                 )}

@@ -1,13 +1,14 @@
 // Studio server: owns the projects, applies ops, keeps undo history,
 // broadcasts every change + agent activity to the editor over WebSocket,
 // and exposes the "eyes" (frames, sheets, scopes, transcripts) agents use.
+import {config, ensureDataDirs, ROOT} from './config.mjs';
+import {checkPrereqs, report} from './prereqs.mjs';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import {spawn} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
 import {WebSocketServer, WebSocket} from 'ws';
 import {customAlphabet} from 'nanoid';
 import type {Activity, Asset, Locus, Project} from '../shared/types';
@@ -23,20 +24,22 @@ import {mountStoryboard, startStoryboard} from './storyboard';
 import {describeChange} from './changes';
 import {mountNotes} from './notes';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// settings written by scripts/setup-mac.sh (e.g. STUDIO_DATA on the external drive)
-const envFile = path.join(root, '.env.local');
-if (fs.existsSync(envFile)) {
-  for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?(.*?)"?\s*$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
+// all paths, ports and programs come from server/config.mjs (environment, .env / .env.local, defaults)
+const root = ROOT;
+const DATA = config.dataDir;
+const PORT = config.port;
+const MEDIA_BASE = config.mediaBase;
+const PYTHON = config.python;
+// scripts/start.mjs already checked; `npm run server` / `npm run dev` check here (required tools only, fast)
+if (process.env.STUDIO_CHECKED !== '1') {
+  const checks = checkPrereqs(config, {python: false});
+  if (!checks.every((c) => c.ok || !c.required)) {
+    console.error('Studio cannot start:');
+    report(checks, console.error);
+    process.exit(1);
   }
 }
-const DATA = path.resolve(process.env.STUDIO_DATA ?? path.join(root, 'data'));
-const PORT = Number(process.env.PORT ?? 4000);
-const MEDIA_BASE = `http://localhost:${PORT}/media`;
-const PYTHON = process.env.PYTHON ?? 'python3';
-for (const d of ['projects', 'thumbs', 'uploads', 'output', 'clean', 'presets', 'proxies']) fs.mkdirSync(path.join(DATA, d), {recursive: true});
+ensureDataDirs(config); // first run: create the data folder and everything inside it
 const library = new Library(DATA);
 void library.ensure().then(() => console.log('library ready'));
 
@@ -50,8 +53,12 @@ let currentId = '';
 
 for (const f of fs.readdirSync(path.join(DATA, 'projects'))) {
   if (!f.endsWith('.json')) continue;
-  const p = JSON.parse(fs.readFileSync(path.join(DATA, 'projects', f), 'utf8')) as Project;
-  projects.set(p.id, p);
+  try {
+    const p = JSON.parse(fs.readFileSync(path.join(DATA, 'projects', f), 'utf8')) as Project;
+    projects.set(p.id, p);
+  } catch (e) {
+    console.warn(`skipping unreadable project file ${f}: ${(e as Error).message}`);
+  }
 }
 if (projects.size === 0) {
   const p = emptyProject(newId(), 'My first project');
@@ -330,7 +337,7 @@ async function importFile(p: Project, file: string, agent: string): Promise<Asse
   pushProject(p);
   log(p.id, agent, `imported ${asset.name} (${asset.kind}, ${fmt(asset.duration)})`, {time: 0, lane: 'media'});
   // big footage (4K / high bitrate): build a 720p proxy in the background for smooth editing
-  if (asset.kind === 'video' && (asset.height > 1100 || asset.width > 2000) && process.env.NO_PROXY !== '1') {
+  if (asset.kind === 'video' && (asset.height > 1100 || asset.width > 2000) && !config.noProxies) {
     const out = path.join(DATA, 'proxies', `${id}.mp4`);
     log(p.id, 'proxy', `building 720p editing proxy for ${asset.name}…`);
     media
@@ -591,12 +598,14 @@ app.post(
     const agent = agentOf(req);
     log(p.id, agent, `transcribing ${a.name}…`, {time: 0, lane: 'caption'});
     const json = await new Promise<string>((resolve, reject) => {
-      const pr = spawn(PYTHON, [path.join(root, 'server/transcribe.py'), a.path, req.body.language ?? 'auto', req.body.model ?? process.env.WHISPER_MODEL ?? 'large-v3']);
+      const pr = spawn(PYTHON, [path.join(root, 'server', 'transcribe.py'), a.path, req.body.language ?? 'auto', req.body.model ?? config.whisperModel], {
+        env: {...process.env, TMPDIR: config.tmpDir, TEMP: config.tmpDir, TMP: config.tmpDir, WHISPER_CLI: config.whisperCli, WHISPER_CPP_MODEL: config.whisperCppModel, FFMPEG: config.ffmpeg, PYTHONIOENCODING: 'utf-8'},
+      });
       let out = '';
       let err = '';
       pr.stdout.on('data', (d) => (out += d));
       pr.stderr.on('data', (d) => (err += d));
-      pr.on('error', reject);
+      pr.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new Error(`Automatic captions need Python with Whisper, but "${PYTHON}" was not found. Install Python and Whisper (see npm run doctor), set PYTHON, or import an SRT file instead.`) : e));
       pr.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error((out || err).slice(-1500)))));
     });
     const result = JSON.parse(json);
@@ -1007,7 +1016,7 @@ app.post(
             it.status = 'transcribing';
             push();
             try {
-              const r = await fetch(`http://localhost:${PORT}/api/transcribe`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({project: p.id, assetId: a.id, agent: 'batch', language: req.body.language ?? 'auto'})});
+              const r = await fetch(`${config.internalUrl}/api/transcribe`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({project: p.id, assetId: a.id, agent: 'batch', language: req.body.language ?? 'auto'})});
               if (!r.ok) it.error = `captions skipped: ${(await r.json()).error}`;
             } catch (e) {
               it.error = `captions skipped: ${(e as Error).message}`;
@@ -1072,8 +1081,15 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({type: 'hello', projects: projectList(), currentId, project: p, activity: activity.filter((a) => a.projectId === p.id).slice(-200)}));
   ws.on('close', () => sockets.delete(ws));
 });
-server.listen(PORT, () => {
-  console.log(`Studio server on http://localhost:${PORT}  (data: ${DATA})`);
+wss.on('error', () => undefined); // the same error reaches the http server handler below
+server.on('error', (e: NodeJS.ErrnoException) => {
+  if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} on ${config.host} is already in use (is Studio already running?). Stop the other program or choose another port: put PORT=4100 in a .env file (see .env.example).`);
+  else if (e.code === 'EACCES') console.error(`Not allowed to listen on ${config.host}:${PORT}. Choose a port above 1024 with PORT=... in .env.`);
+  else console.error(`Studio server could not start: ${e.message}`);
+  process.exit(1);
+});
+server.listen(PORT, config.host, () => {
+  console.log(`Studio server on ${config.internalUrl}  (data: ${DATA})`);
   void fsp.mkdir(path.join(DATA, 'output'), {recursive: true});
   void startStoryboard();
 });

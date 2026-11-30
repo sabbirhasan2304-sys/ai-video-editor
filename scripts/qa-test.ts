@@ -1,15 +1,9 @@
 // A project with deliberate mistakes, to check that the automatic QA finds them.
-const B = 'http://localhost:4000';
-const post = async (path: string, body: unknown) => {
-  const r = await fetch(B + path, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
-  const j = await r.json();
-  if (!r.ok) throw new Error(`${path}: ${j.error}`);
-  return j;
-};
+import {B, post, sampleVideo} from './lib/client';
 const p = await post('/api/projects', {name: 'QA test (deliberate mistakes)', preset: 'lecture'});
 const P = p.id;
 const ed = (agent: string, ...ops: unknown[]) => post('/api/op', {project: P, agent, ops});
-const [a] = await post('/api/import', {project: P, paths: [process.cwd() + '/samples/test.mp4'], addToTimeline: true});
+const [a] = await post('/api/import', {project: P, paths: [sampleVideo()], addToTimeline: true});
 // word-timed captions (as Whisper would give)
 const words = 'আজকে আমরা নতুন একটা বিষয় শিখবো এটা খুব গুরুত্বপূর্ণ মনে রাখবে'.split(' ').map((w, i) => ({w, t0: 0.5 + i * 0.6, t1: 0.5 + i * 0.6 + 0.5}));
 await ed('subs', {type: 'set_captions', assetId: a.id, captions: [{srcStart: 0.5, srcEnd: 3.5, text: words.slice(0, 5).map((w) => w.w).join(' '), words: words.slice(0, 5)}, {srcStart: 3.5, srcEnd: 7.1, text: words.slice(5).map((w) => w.w).join(' '), words: words.slice(5)}, {srcStart: 8, srcEnd: 8.4, text: 'এটা অনেক লম্বা একটা লাইন যেটা খুব দ্রুত চলে যায় কেউ পড়তে পারবে না', words: undefined}]});

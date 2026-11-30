@@ -4,15 +4,22 @@
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
+import {config} from '../server/config.mjs';
 
-const BASE = process.env.STUDIO_URL ?? 'http://localhost:4000';
+// STUDIO_URL, or built from PORT / STUDIO_HOST (environment or .env in the repo folder)
+const BASE = config.studioUrl;
 const DEFAULT_AGENT = process.env.STUDIO_AGENT ?? 'claude';
 
 type Content = {type: 'text'; text: string} | {type: 'image'; data: string; mimeType: string};
 const text = (v: unknown): {content: Content[]} => ({content: [{type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 1)}]});
 
 async function api(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) {
-  const res = await fetch(BASE + path, {method, headers: {'content-type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {method, headers: {'content-type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
+  } catch {
+    throw new Error(`The Studio server is not reachable at ${BASE}. Start it with "npm start" in the Studio folder (or set STUDIO_URL).`);
+  }
   const ct = res.headers.get('content-type') ?? '';
   if (!res.ok) {
     const err = ct.includes('json') ? (await res.json()).error : await res.text();
@@ -131,7 +138,7 @@ EFFECTS: add_effect{segmentId|'all',effect,amount 0..1} effect = blur|bw|sepia|g
 COLOUR: set_lut{lut:{id,intensity}|null,segmentId?} (ids from \`library\`; Sony S-Log3 footage → slog3-rec709 at 1.0 first) | set_color{patch:{exposure,contrast,saturation,temperature,tint,lift:{r,g,b},gamma:{r,g,b},gain:{r,g,b},vignette},segmentId?} | reset_color{segmentId?}
 ZOOM: add_zoom{start,end,x,y,scale,ease?} (x,y 0..1 point; scale 1..4) | update_zoom{id,patch} | delete_zoom{id}
 CAPTIONS: add_caption{start,end,text} | update_caption{id,text?,words?:[{t0,t1,w}] (proofread words and keep their timing)} | delete_caption{id} | set_caption_style{patch:{enabled,preset,font,size,weight,color,highlight,background,stroke,y,maxWidth,uppercase,animation:'none'|'pop'|'fade'}}
-  caption presets: classic|karaoke|lime|stagger|minimal|box|outline|kinetic(one word at a time)|neon|lectureBar(board classes)|underline|gradient|shadow3d|reveal|bounce|duo|glass|tag(BD agency stickers)|focus
+  caption presets: classic|karaoke|lime|stagger|minimal|box|outline|kinetic(one word at a time)|neon|lectureBar(board classes)|underline|gradient|shadow3d|reveal|bounce|duo|glass|tag(sticker tags)|focus
 OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} | delete_overlay{id}
   title{text,subtitle} | lowerThird{text,subtitle} | text{text,x,y,size,color,font,animation:none|fade|pop|slide|typewriter|words}
   kinetic{text ("*word*" = accent colour, "\\n" = line break),x,y,size,rotation,font} – big stacked motion typography for hooks

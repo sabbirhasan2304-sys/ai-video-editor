@@ -5,20 +5,30 @@
 নিজেও ড্র্যাগ-এন্ড-ড্রপে এডিট করতে পারেন।
 
 ```
-Browser editor  ◄── WebSocket ──►  Studio server (:4000)  ◄── HTTP ──  MCP server  ◄──  Claude + agent team
+Browser editor  ◄── WebSocket ──►  Studio server (PORT)  ◄── HTTP ──  MCP server  ◄──  Claude + agent team
 (player, timeline, library,          project.json, undo,                 (eyes + hands)     cut · zoom · subs · color
  colour, captions, transcript,       ffmpeg analysis, Whisper,                              brand · mix · motion · qa
  swarm activity)                     fast ffmpeg export + Remotion
 ```
 
-## Quick start (Mac)
+## Quick start
+
+> Platform status: setup and start have been run on **macOS (Apple Silicon)** only. The Linux, WSL and
+> native Windows paths are written but **not yet tested**.
+
+You need **Node.js 22.12+** and **ffmpeg** (with ffprobe). Python + Whisper is optional (automatic captions).
 
 ```bash
-bash scripts/setup-mac.sh "/Volumes/ADATA/Video Production/studio-data"   # once
-npm start                                                                    # → http://localhost:4000
+git clone https://github.com/OWNER/REPO.git studio && cd studio
+npm start            # first run: checks prerequisites, installs packages, builds the UI, creates ./studio-data
+                     # then open http://127.0.0.1:4000
 ```
 
-Then open Claude Code in this folder: `/edit-lecture <video>`, `/make-reels 3`, `/thumbnail`, `/batch-lectures <folder>`.
+`npm run setup` (or `./setup.sh` on macOS/Linux/WSL, `setup.cmd` on Windows) does the same checks and install
+without starting the server; `npm run doctor` only checks prerequisites and tells you how to fix what is missing.
+
+Then open Claude Code in this folder (`.mcp.json` registers the `studio` MCP server):
+`/edit-lecture <video>`, `/make-reels 3`, `/thumbnail`, `/batch-lectures <folder>`.
 
 ## Features
 
@@ -54,32 +64,46 @@ Then open Claude Code in this folder: `/edit-lecture <video>`, `/make-reels 3`, 
   speed changes, reordered/multiple clips, per-clip grades).
 * **auto** picks fast whenever the edit allows it (the picker next to Export shows why if not).
 
-## Environment variables
+## Configuration
+
+Nothing is hard-coded: every path, port and program comes from environment variables, or from a `.env` /
+`.env.local` file in the repository folder (copy `.env.example`). Relative paths are relative to the repository.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | 4000 | server port |
-| `STUDIO_DATA` | `./data` | projects, proxies, thumbnails, exports, library (setup script writes it to `.env.local`) |
-| `WHISPER_MODEL` | `large-v3` | Whisper model |
-| `PYTHON` | `python3` | python with Whisper installed |
-| `FAST_ENCODER` | `h264_videotoolbox` on Mac, `libx264` elsewhere | fast-engine video encoder |
+| `STUDIO_DATA` | `./studio-data` | projects, proxies, thumbnails, exports, library (created on first run) |
+| `PORT` | `4000` | server port |
+| `STUDIO_HOST` | `127.0.0.1` | interface the server listens on (`0.0.0.0` = your network; there is no login) |
+| `STUDIO_URL` | `http://127.0.0.1:$PORT` | where the MCP server finds the Studio server |
+| `WEB_PORT` | `5173` | Vite dev server port (`npm run dev`) |
+| `STUDIO_TMP` | `$STUDIO_DATA/tmp` | scratch files while rendering |
+| `STUDIO_BUNDLE_DIR` | `./.cache/remotion-bundle` | Remotion bundle cache |
+| `FFMPEG`, `FFPROBE` | `ffmpeg`, `ffprobe` | programs on your PATH, or full paths |
+| `PYTHON` | `python3` (`python` on Windows) | Python with a Whisper engine installed |
+| `WHISPER_MODEL` | `large-v3` | Whisper model for the Python engines |
+| `WHISPER_CLI`, `WHISPER_CPP_MODEL` | `whisper-cli`, `$STUDIO_DATA/models/ggml-large-v3-turbo.bin` | optional whisper.cpp engine |
+| `STUDIO_ASR_SCRIPT` | – | optional custom transcription script (see `server/transcribe.py`) |
+| `FAST_ENCODER` | `h264_videotoolbox` on macOS, `libx264` elsewhere | video encoder for the fast export and proxies |
 | `X264_PRESET` | `fast` | x264 preset when libx264 is used |
+| `STUDIO_NO_PROXIES` | – | `1` disables 720p proxies |
 | `REMOTION_BROWSER` | auto-download | Chrome headless shell for Remotion |
-| `RENDER_GL` | `angle` (Mac) / `swangle` (Linux) | WebGL backend (needed for LUTs) |
+| `RENDER_GL` | `angle` (macOS/Windows) / `swangle` (Linux) | WebGL backend (needed for LUTs) |
 | `RENDER_CONCURRENCY` | auto | Remotion render threads |
-| `NO_PROXY` | – | `1` disables 720p proxies |
+| `STORYBOARD_DIR`, `STORYBOARD_PORT` | off, `3123` | optional external Remotion storyboard project |
 
 ## Layout
 
 ```
 shared/    data model (types), timeline maths (speed-aware), ops (every edit), presets
 remotion/  composition (preview + export), fonts, WebGL LUT, motion graphics
-server/    REST + WebSocket server, ffmpeg helpers, Whisper bridge, Remotion render,
+server/    config.mjs (all settings), prereqs.mjs, REST + WebSocket server, ffmpeg helpers, Whisper bridge, Remotion render,
            fast ffmpeg engine, built-in library (LUTs, SFX, music)
 mcp/       MCP server = Claude's tools
 web/       editor UI (React): timeline, inspector, library, transcript, source monitor
-scripts/   setup-mac.sh, feature-test.ts, mcp-smoke.ts, fast-test.ts
+scripts/   setup.mjs (setup/doctor), start.mjs (npm start), privacy-scan.mjs, dev test scripts
+tests/     unit + start-up tests (npm test)
 .claude/   agent team + slash commands
 ```
 
-Remotion is free for individuals and companies with up to 3 people; larger teams need a company licence (remotion.pro).
+Remotion is **not** MIT-licensed: it is free for individuals and for companies of up to three people; larger companies
+need a paid company licence. See https://www.remotion.dev/docs/license before you use Studio at work.

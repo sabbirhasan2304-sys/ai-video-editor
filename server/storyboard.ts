@@ -1,20 +1,22 @@
-// Storyboard workspace: the Remotion storyboard engine (04-pipeline/reel-template) now lives inside the Studio editor.
-// The editor server starts Remotion Studio for it in the background (port 3123), lists the storyboard jobs,
-// and renders them, so the user only ever opens one app: http://localhost:4000 → "Storyboard" tab.
+// Optional storyboard workspace: if STORYBOARD_DIR points at a Remotion project (a folder with src/index.ts and
+// node_modules/.bin/remotion, plus public/jobs/<job>/storyboard.json files), the editor server starts Remotion Studio
+// for it in the background (STORYBOARD_PORT, default 3123), lists the storyboard jobs and renders them, so the
+// "Storyboard" tab of the editor shows them. Without STORYBOARD_DIR the tab just explains how to turn it on.
 import {spawn, type ChildProcess} from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import net from 'node:net';
 import type {Express} from 'express';
+import {config} from './config.mjs';
 
-const VP = process.env.VIDEO_PRODUCTION ?? '/Volumes/ADATA LEGEN/Video Production';
-const RT = process.env.REEL_TEMPLATE ?? path.join(VP, '04-pipeline', 'reel-template');
-const PORT = Number(process.env.STORYBOARD_PORT ?? 3123);
-const OUT = path.join(RT, 'out'); // symlink → 03-output
-const bin = path.join(RT, 'node_modules', '.bin', 'remotion');
+const RT = config.storyboardDir;
+const PORT = config.storyboardPort;
+const OUT = RT ? path.join(RT, 'out') : '';
+const isWin = process.platform === 'win32';
+const bin = RT ? path.join(RT, 'node_modules', '.bin', isWin ? 'remotion.cmd' : 'remotion') : '';
 
-type Status = 'missing' | 'stopped' | 'starting' | 'running' | 'external' | 'error';
-let status: Status = 'stopped';
+type Status = 'disabled' | 'missing' | 'stopped' | 'starting' | 'running' | 'external' | 'error';
+let status: Status = RT ? 'stopped' : 'disabled';
 let child: ChildProcess | null = null;
 const log: string[] = [];
 const push = (s: string) => {
@@ -25,7 +27,7 @@ const push = (s: string) => {
 interface Render {id: string; job: string; status: 'queued' | 'running' | 'done' | 'error' | 'cancelled'; progress: number; file: string; started: number; ended?: number; message?: string; proc?: ChildProcess}
 const renders = new Map<string, Render>();
 
-const env = () => ({...process.env, TMPDIR: path.join(VP, '05-work'), npm_config_cache: path.join(VP, '04-pipeline', 'npm-cache')});
+const env = () => ({...process.env, TMPDIR: config.tmpDir, TEMP: config.tmpDir, TMP: config.tmpDir});
 
 const portOpen = (port: number) =>
   new Promise<boolean>((resolve) => {
@@ -35,6 +37,7 @@ const portOpen = (port: number) =>
   });
 
 function listJobs() {
+  if (!RT) return [];
   const dir = path.join(RT, 'public', 'jobs');
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -56,6 +59,7 @@ function listJobs() {
 
 function syncJobs() {
   return new Promise<void>((resolve) => {
+    if (!RT || !fs.existsSync(path.join(RT, 'scripts', 'sync-jobs.mjs'))) return resolve();
     const p = spawn(process.execPath, ['scripts/sync-jobs.mjs'], {cwd: RT, env: env()});
     p.stdout.on('data', (d) => push(String(d)));
     p.stderr.on('data', (d) => push(String(d)));
@@ -65,6 +69,10 @@ function syncJobs() {
 }
 
 export async function startStoryboard() {
+  if (!RT) {
+    status = 'disabled';
+    return;
+  }
   if (!fs.existsSync(path.join(RT, 'src', 'index.ts')) || !fs.existsSync(bin)) {
     status = 'missing';
     push(`storyboard engine not found at ${RT}`);
@@ -77,7 +85,7 @@ export async function startStoryboard() {
   }
   status = 'starting';
   await syncJobs();
-  child = spawn(bin, ['studio', 'src/index.ts', '--port', String(PORT), '--no-open'], {cwd: RT, env: env()});
+  child = spawn(bin, ['studio', 'src/index.ts', '--port', String(PORT), '--no-open'], {cwd: RT, env: env(), shell: isWin});
   const onOut = (d: Buffer) => {
     const s = String(d);
     push(s);
@@ -109,8 +117,8 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
   });
 process.once('exit', stopStoryboard);
 
-// Render protection (idea from VideoHub): one render at a time, at low CPU priority (nice 10) so the Mac stays usable,
-// and every output in a folder per day: 03-output/YYYY-MM-DD/<job>-<date-time>.mp4
+// Render protection (idea from VideoHub, MIT): one render at a time, at low CPU priority (nice 10 where available) so the computer stays usable,
+// and every output in a folder per day: <STORYBOARD_DIR>/out/YYYY-MM-DD/<job>-<date-time>.mp4
 function startRender(job: string) {
   if (!listJobs().some((j) => j.id === job)) throw new Error(`unknown storyboard job: ${job}`);
   const d = new Date(), z = (n: number) => String(n).padStart(2, '0');
@@ -130,7 +138,8 @@ function pump() {
   if (!r) return;
   r.status = 'running';
   r.started = Date.now();
-  const p = spawn('/usr/bin/nice', ['-n', '10', bin, 'render', 'src/index.ts', r.job, path.relative(RT, r.file).startsWith('..') ? r.file : path.join('out', path.relative(OUT, r.file))], {cwd: RT, env: env()});
+  const args = ['render', 'src/index.ts', r.job, path.relative(RT, r.file).startsWith('..') ? r.file : path.join('out', path.relative(OUT, r.file))];
+  const p = isWin ? spawn(bin, args, {cwd: RT, env: env(), shell: true}) : spawn('nice', ['-n', '10', bin, ...args], {cwd: RT, env: env()});
   r.proc = p;
   const onOut = (d: Buffer) => {
     const s = String(d);
@@ -139,8 +148,9 @@ function pump() {
     const line = s.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').pop();
     if (line) r.message = line.slice(0, 200);
   };
-  p.stdout.on('data', onOut);
-  p.stderr.on('data', onOut);
+  p.stdout?.on('data', onOut);
+  p.stderr?.on('data', onOut);
+  p.on('error', (e) => ((r.status = 'error'), (r.message = e.message), pump()));
   p.on('close', (code) => {
     if (r.status !== 'cancelled') {
       r.ended = Date.now();
@@ -161,7 +171,7 @@ export function mountStoryboard(app: Express) {
       res.status(400).json({error: e?.message ?? String(e)});
     }
   };
-  app.get('/api/storyboards', h(() => ({status, port: PORT, jobs: listJobs(), renders: [...renders.values()].map(pub).reverse().slice(0, 20)})));
+  app.get('/api/storyboards', h(() => ({status, port: PORT, dir: RT, jobs: listJobs(), renders: [...renders.values()].map(pub).reverse().slice(0, 20)})));
   app.get('/api/storyboards/log', h(() => ({log: log.slice(-120)})));
   app.post('/api/storyboards/start', h(async () => (void startStoryboard(), {status})));
   app.post('/api/storyboards/restart', h(async () => {
@@ -182,8 +192,19 @@ export function mountStoryboard(app: Express) {
   }));
   app.post('/api/storyboards/reveal', h((req) => {
     const r = renders.get(String(req.body?.id ?? ''));
-    const target = r?.file && fs.existsSync(r.file) ? r.file : fs.realpathSync(OUT);
-    spawn('open', r?.file && fs.existsSync(r.file) ? ['-R', target] : [target]);
+    if (!RT) throw new Error('storyboards are off (STORYBOARD_DIR is not set)');
+    const file = r?.file && fs.existsSync(r.file) ? r.file : '';
+    fs.mkdirSync(OUT, {recursive: true});
+    revealInFileManager(file || fs.realpathSync(OUT), !!file);
     return {ok: true};
   }));
+}
+
+/** Show a file (selected) or a folder in the system file manager. */
+function revealInFileManager(target: string, isFile: boolean) {
+  const [cmd, args] =
+    process.platform === 'darwin' ? ['open', isFile ? ['-R', target] : [target]]
+    : process.platform === 'win32' ? ['explorer', isFile ? [`/select,${target}`] : [target]]
+    : ['xdg-open', [isFile ? path.dirname(target) : target]];
+  spawn(cmd as string, args as string[], {detached: true, stdio: 'ignore'}).on('error', () => undefined).unref();
 }

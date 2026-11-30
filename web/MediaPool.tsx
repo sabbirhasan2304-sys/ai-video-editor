@@ -50,7 +50,7 @@ export function MediaPool() {
         <span className="muted">{project.assets.length} items</span>
       </div>
       <div className="import">
-        <input placeholder="/Volumes/ADATA/Video Production/raw/lecture.mp4" value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && importPath()} />
+        <input placeholder="/path/to/video.mp4" value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && importPath()} />
         <button disabled={busy} onClick={importPath}>{busy ? '…' : 'Import'}</button>
       </div>
       <div className="assets">
