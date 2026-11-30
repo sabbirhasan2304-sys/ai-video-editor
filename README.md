@@ -3,13 +3,18 @@
 A video editor that AI agents (Claude or any MCP client) operate through an MCP server while you watch and edit
 alongside them in the browser. Each agent's cursor is shown live in the editor.
 
-**Free for everyone by default.** Studio needs only Node.js and ffmpeg: it edits, previews and exports with its own
+**Licence: MIT, and no paid dependency.** Studio's code is MIT ([LICENSE](LICENSE)). Everything the default install
+needs is free for everyone, companies included: Node.js, ffmpeg, and npm packages under MIT, ISC, BSD, Apache-2.0 or
+the SIL Open Font License (every one is listed with its licence in [THIRD-PARTY.md](THIRD-PARTY.md)). No sound, LUT,
+image or font file of unclear origin is bundled.
+
+**Remotion is an optional extra with its own, non-free licence.** Studio edits, previews and exports with its own
 ffmpeg renderer, and draws every title, lower third, kinetic text, shape, counter, card and caption style with its own
-built-in graphics renderer (a canvas in Node, no browser). [Remotion](https://www.remotion.dev) is an *optional* extra,
-needed only for Lottie animations and a few exact looks. Remotion is **not** MIT-licensed: it is free for individuals
-and companies of up to three people, and larger companies need a paid company licence
-(https://www.remotion.dev/docs/license). It is not installed unless you run `npm run remotion:install`.
-See [Optional components](#optional-components).
+built-in graphics renderer (a canvas in Node, no browser). [Remotion](https://www.remotion.dev) is needed only for
+Lottie animations and a few exact looks, and it is not installed unless you run `npm run remotion:install`. Remotion
+is **not** MIT and not open source: it is free for individuals and companies of up to three people; larger companies
+must buy a Remotion Company License (on 30 Nov 2026: $25 per seat per month, or $0.01 per render with a $100 monthly
+minimum; see https://www.remotion.dev/docs/license for current terms). See [Optional components](#optional-components).
 
 ```
 Browser editor  ◄── WebSocket ──►  Studio server (PORT)  ◄── HTTP ──  MCP server  ◄──  Claude + agent team
@@ -164,11 +169,19 @@ server/    config.mjs (all settings), prereqs.mjs, optional.mjs (optional compon
 mcp/       MCP server = Claude's tools
 web/       editor UI (React): timeline, inspector, library, transcript, source monitor, built-in preview
 scripts/   setup.mjs (setup/doctor), start.mjs (npm start), remotion.mjs (optional Remotion), typecheck.mjs,
-           privacy-scan.mjs, no-remotion-check.ts and preview-check.ts (end-to-end checks), bangla-shaping-check.ts
+           privacy-scan.mjs, licenses.mjs (THIRD-PARTY.md tables), no-remotion-check.ts and preview-check.ts (end-to-end checks), bangla-shaping-check.ts
            and overlay-gallery.ts (the graphics renderer), gen-icons.mjs (icon outlines from Lucide), dev test scripts
 tests/     unit + start-up tests (npm test), including the Bengali shaping proof (shaping.test.ts)
 .claude/   agent team + slash commands
 ```
 
-Remotion is **not** MIT-licensed: it is free for individuals and for companies of up to three people; larger companies
-need a paid company licence. See https://www.remotion.dev/docs/license before you use Studio at work.
+## Licence
+
+Studio is MIT-licensed ([LICENSE](LICENSE)). [THIRD-PARTY.md](THIRD-PARTY.md) lists every dependency, font and
+bundled asset with its licence and why it is needed, and flags anything copyleft or commercial; `npm run licenses`
+regenerates its package tables from the lock files. `npm run build` writes the licence texts of everything bundled
+into the editor (including the fonts) to `dist/THIRD-PARTY-LICENSES.txt`.
+
+The only commercial component is the **optional** Remotion renderer: it is **not** MIT-licensed, it is free for
+individuals and for companies of up to three people, and larger companies need a paid Remotion licence. See
+https://www.remotion.dev/docs/license before you install it for use at work. Studio works without it.

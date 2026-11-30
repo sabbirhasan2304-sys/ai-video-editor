@@ -152,7 +152,7 @@ No keys, tokens or e-mail addresses were found.
 2. **Delete the local tooling files before publishing**, after O5: `OSS_BRIEF.md`, `run-oss.sh`, `opencode.json` and `logs/`. They are no longer tracked and are in `.gitignore`. I could not delete them yet, because the running release pipeline reads them.
 3. `.cache/private-terms.txt` is local and ignored. Keep it while the phases run so the privacy test checks the names; delete it with `.cache/` at the end.
 4. ~~O2: make Remotion optional and investigate the headless-browser timeout above.~~ Done in O2, see below.
-5. O3: notes, the review UI and the storyboard code credit ideas from "VideoHub (MIT)". O3 should record this in `THIRD-PARTY.md`, including whether any code was copied.
+5. ~~O3: notes, the review UI and the storyboard code credit ideas from "VideoHub (MIT)". O3 should record this in `THIRD-PARTY.md`, including whether any code was copied.~~ Done in O3, see below.
 6. O4: these still need an English rewrite and a check of their claims:
    - The README intro and feature table. They are still the old text, partly Bengali, and claims such as "29 tools" have not been checked.
    - The Storyboard pane UI text.
@@ -632,7 +632,7 @@ No other benchmark was run.
    - the highlighter is see-through instead of multiplied;
    - video picture-in-picture only fades: no pop, slide or rotation;
    - small 1–4 px text offsets and slightly different glow strengths.
-2. **O3 needs to record in THIRD-PARTY.md:**
+2. ~~**O3 needs to record in THIRD-PARTY.md:**~~ Done in O3, see below.
    - `@napi-rs/canvas` and everything bundled in its binary, including the MPL-2.0 crates and the components the SBOM leaves without a licence;
    - the Lucide icon outlines (ISC);
    - the `@fontsource` fonts the renderer now draws with;
@@ -652,3 +652,94 @@ No other benchmark was run.
    - `remotion-compare.ts`
    - `remotion-switch-check.ts`
    - `gen-icons.mjs`
+
+## Phase O3: licence audit
+
+Status: **done**. Open items, including one decision only the owner can make, are at the end of this section.
+
+### What was done
+
+**`LICENSE`.** The MIT licence. The copyright line reads `Copyright (c) 2026 [COPYRIGHT HOLDER - TO BE FILLED IN BY THE OWNER BEFORE PUBLISHING]`. I did not guess a name. `package.json` now says `"license": "MIT"`, and `package-lock.json` has the same field.
+
+**`remotion/package.json`.** It used to give Remotion's licence as the licence of our own folder. It now says `MIT`, because the compositions in `remotion/` are our code. The description still says plainly that the Remotion packages it installs are not MIT.
+
+**`THIRD-PARTY.md`.** It contains:
+- A flags table covering everything copyleft, commercial or unusual: Remotion, `@remotion/effects` (`UNLICENSED`), the Remotion packages with no licence declared, `mediabunny` (MPL-2.0, Remotion only), the four MPL-2.0 Rust crates inside the canvas binary, `caniuse-lite` (CC-BY-4.0, build only), ffmpeg (LGPL, or GPL with `--enable-gpl`; not bundled), and H.264/AAC patents.
+- Every direct runtime dependency and dev tool, with its version, licence and why it is needed. `tsx` and `vite` are marked as needed to *run* Studio from source, not only to develop it.
+- All 17 font families: package, licence, the copyright line from the package's `LICENSE` file (with e-mail addresses left out), and what each font is used for. There are 9 Bengali families. 16 are OFL-1.1 and Permanent Marker is Apache-2.0. The file also explains the OFL conditions and notes that no emoji font is bundled.
+- **The `@napi-rs/canvas` binary**, grouped by licence from its SBOM. The 9 entries the SBOM leaves without a licence were looked up:
+  - `clap`, `clap_builder`, `clap_lex`, `anstyle` and `cxxbridge-cmd` are MIT OR Apache-2.0, and `strsim` is MIT. I checked these through the crates.io API.
+  - Skia is BSD-3-Clause. I read its `LICENSE` on skia.googlesource.com.
+  - `skia-fontations` lives in Skia's own tree (`src/ports/fontations`), so Skia's licence applies.
+  - `canvas` is the napi-rs crate itself, which is MIT.
+  - I also confirmed the MPL-2.0 licence of the four crates on crates.io.
+- **The Lucide icon outlines** (ISC). The notice is already in `shared/overlay/icons.ts`.
+- **VideoHub.** The question from O1 was whether any code was copied. I confirmed through the GitHub API that the repository is MIT. I then fetched six of its files and compared them with ours, line by line and in 12-token runs.
+  - **Result: `server/notes.ts` contains short adapted passages.** They are the two ffmpeg commands that lay the drawing over the frame and crop the close-up, including the crop-margin maths, and the parsing of the PNG data URL.
+  - The other files share only common idioms.
+  - VideoHub's MIT notice is now reproduced in `THIRD-PARTY.md`, and the header of `server/notes.ts` says which part is adapted.
+- **Credits for published formulas** used by the LUT generator: the S-Log3 curve, the gamut matrix and the Narkowicz ACES fit. I could not trace where the exact matrix values come from, and the file says so.
+- **The asset audit table** (see below).
+- **The optional components:**
+  - **Remotion.** I read the licence on remotion.dev on 30 Nov 2026: free for individuals and companies of up to 3 people; the Company License is $25 per seat per month or $0.01 per render with a $100 monthly minimum; Enterprise starts at $500 per month. Remotion's docs also describe telemetry, which I did not examine.
+  - **Chrome Headless Shell** and **lottie-web** (MIT).
+  - **The four Whisper engines** and the models they download. All are MIT. I checked them through the GitHub API, PyPI and the Hugging Face model tags (large-v3 checked for each family), plus the openai/whisper README statement about the weights.
+- **Two generated tables:** all 299 entries in `package-lock.json`, and all 216 entries in `remotion/package-lock.json`. Non-permissive licences are marked **FLAG**.
+
+**`scripts/licenses.mjs` (`npm run licenses`)** regenerates those tables from the lock files without using the network. `--check` exits 1 in two cases: when the tables are out of date, or when the default install gains a package whose licence is not in the reviewed list.
+
+**`dist/THIRD-PARTY-LICENSES.txt`.** A new Vite plugin in `vite.config.ts` writes the full licence text of every npm package bundled into the built editor. That is 21 packages: the 17 font packages, `lucide-react`, `react`, `react-dom` and `scheduler`. A copy of `dist/` therefore carries the notices that the OFL, ISC and MIT ask for.
+
+**README.** It now says near the top that the project is MIT with **no paid dependency**, links `LICENSE` and `THIRD-PARTY.md`, and says that Remotion is an optional extra with its own non-free licence, including what it costs larger companies. A new "Licence" section replaces the old closing note.
+
+### The asset audit
+
+- **Git history.** I listed every file in every commit, starting with the clean copy. The repository has **never contained a binary asset**: there are no sound, video, image, font, LUT or Lottie files.
+- **Sound effects, music beds and LUTs.** The 11 sound effects, 2 music beds and 9 LUTs are generated on first run by our own code in `server/library.ts`, using ffmpeg expressions and colour maths. They are kept, and recorded as our MIT code.
+- **Fonts** come from npm and are all OFL or Apache-2.0, including the 9 Bengali families. They are kept, and recorded with their copyright lines.
+- **Icons** are Lucide (ISC). They are kept, and recorded.
+- **Test and sample media** are generated with ffmpeg. The only Lottie file is a red square that a check script writes at run time.
+- **Deleted: nothing.** No asset without a provable licence was found, so there was nothing to delete or replace.
+- **Other change:** the S-Log3 LUT description named a specific camera model. It now just says "Sony S-Log3". This is not one of the private items listed in O1, but it was a detail about one person's equipment.
+
+### Private things found and removed in this phase
+
+None. No owner name, path, e-mail, key or token was found. The only e-mail addresses I came across are in third-party licence files inside `node_modules` (the canvas package and Hind Siliguri). I left them out of `THIRD-PARTY.md`.
+
+### How it was verified (same machine as before: macOS on Apple Silicon, Node 24.13, Homebrew ffmpeg 9.0.2)
+
+- `npm run typecheck` exits 0.
+- `npm test`: **50 of 50 pass**. 7 of these are new, in `tests/licenses.test.ts`:
+  - `LICENSE` is MIT and has the placeholder, and `package.json` says MIT;
+  - `THIRD-PARTY.md` matches the lock file;
+  - every direct dependency is explained;
+  - the default install has nothing copyleft, commercial or undeclared;
+  - every font family the renderer uses is an OFL or Apache `@fontsource` package with that licence text, and appears in the font table;
+  - no media, font, LUT or Lottie file can be published without an entry in the asset table;
+  - the built-in library contains no URL;
+  - the README's top 25 lines contain the licence statements.
+- **Negative checks.** Both checks below failed as they should, and passed again once I reverted the change:
+  - I added an untracked `.wav` and edited one licence in the generated table. Both tests failed with a clear message.
+  - The `.wav` was then deleted and the file restored.
+- `node scripts/licenses.mjs --check` passes.
+- `node scripts/privacy-scan.mjs` scanned 123 publishable files and found nothing.
+- **Fresh copy.** I copied exactly the publishable files into `./.cache/fresh-o3`. There:
+  - `npm install` added 233 packages, none of them Remotion;
+  - typecheck passed and 50 of 50 tests passed;
+  - `npm run build` passed and wrote `THIRD-PARTY-LICENSES.txt` with 21 packages;
+  - `licenses --check` passed.
+
+### Not verified / could not do
+
+- **No lawyer has reviewed this.** These are licence facts from package metadata, `LICENSE` files, the canvas SBOM and the upstream registries, not legal advice.
+- **The canvas SBOM was read only for darwin-arm64.** The Linux and Windows binaries were not downloaded. They are built from the same source, but their SBOMs were not checked.
+- **Remotion's licence text** (`LICENSE.md` inside the packages) was not read, because Remotion is not installed in this phase. The README and `THIRD-PARTY.md` rely on the pricing page I fetched.
+- **The origin of the S-Gamut3.Cine matrix values was not traced.**
+- **The VideoHub comparison covered six of its files.** These are the ones related to notes, review and jobs. I did not compare the whole of its 200+ files with ours.
+
+### Open items
+
+1. **The owner must fill in the copyright holder in `LICENSE`** before publishing. This is a name or "Studio contributors"; I was told to ask, not guess.
+2. **Decide whether to keep `server/notes.ts`'s adapted passages.** Keeping them with the notice, as now, is what MIT allows. Rewriting them is not necessary.
+3. The O1 items about publishing from a fresh history and deleting the local tooling files still stand.
+4. **Cleanup.** I deleted `./.cache/fresh-o3` (248 MB) and `./.cache/o3` (the VideoHub files fetched for the comparison and the licence scratch files, 264 kB). `.cache/private-terms.txt` was kept. My own files all went into `./.cache`. Outside this folder, as in O2, the tools wrote their own caches: `tsx` keeps its compile cache in the OS temp folder, and `npm install` in the fresh copy used npm's package cache in the home folder. I did not point either of them elsewhere.

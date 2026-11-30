@@ -1,4 +1,6 @@
-// Frame review notes (2026-11-21). Ideas and flow learned from VideoHub (MIT, github.com/TensaikunYT/Videohub):
+// Frame review notes (2026-11-21). Ideas and flow learned from VideoHub (MIT, github.com/TensaikunYT/Videohub).
+// The ffmpeg commands that lay the drawing over the frame and crop the close-up (pictures() below) are adapted from
+// VideoHub server/notes.js: Copyright (c) 2026 VideoHub contributors, MIT licence - full notice in THIRD-PARTY.md.
 //  • a note is a moment or an In→Out range, a pin and/or a freehand drawing on the frame, and a text
 //  • pictures: the rendered frame, the frame with the drawing laid over it, and a close-up of the drawn area
 //    (the browser only sends the drawing as a transparent PNG; ffmpeg lays it over the real frame and crops)

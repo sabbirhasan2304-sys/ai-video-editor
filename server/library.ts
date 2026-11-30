@@ -53,7 +53,7 @@ function slog3(c: RGB): RGB {
 }
 
 const LOOKS: Record<string, {name: string; description: string; fn: (c: RGB) => RGB}> = {
-  'slog3-rec709': {name: 'Sony S-Log3 → Rec.709', description: 'Converts Sony ZV-E10 II S-Log3 / S-Gamut3.Cine footage to normal colours. Apply first, at 100%.', fn: slog3},
+  'slog3-rec709': {name: 'Sony S-Log3 → Rec.709', description: 'Converts Sony S-Log3 / S-Gamut3.Cine footage to normal colours. Apply first, at 100%.', fn: slog3},
   'warm-commercial': {name: 'Warm Commercial', description: 'Clean warm look with soft contrast – ads, talking heads.', fn: (c) => sat(split(c.map((v) => sCurve(v, 0.35)) as RGB, [0.02, 0.0, -0.03], [0.05, 0.02, -0.04], 1), 1.12)},
   'teal-orange': {name: 'Teal & Orange', description: 'Cinematic teal shadows, orange skin/highlights.', fn: (c) => sat(split(c.map((v) => sCurve(v, 0.45)) as RGB, [-0.05, 0.03, 0.07], [0.07, 0.02, -0.06], 1), 1.1)},
   'clean-bright': {name: 'Clean Bright', description: 'Brighter mids, crisp colours – lectures, tutorials.', fn: (c) => sat(c.map((v) => clamp(Math.pow(clamp(v), 0.88))) as RGB, 1.08)},
