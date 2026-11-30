@@ -1,8 +1,15 @@
-import type {PlayerRef} from '@remotion/player';
 import {get, set} from './store';
 
-let ref: PlayerRef | null = null;
-export const setPlayer = (r: PlayerRef | null) => (ref = r);
+/** What the transport needs from a preview: the built-in one (NativePreview) or the optional Remotion player. */
+export interface PreviewPlayer {
+  seekTo(frame: number): void;
+  play(): void;
+  pause(): void;
+  isPlaying(): boolean;
+}
+
+let ref: PreviewPlayer | null = null;
+export const setPlayer = (r: PreviewPlayer | null) => (ref = r);
 export const player = () => ref;
 
 export function seek(t: number) {

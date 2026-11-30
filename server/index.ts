@@ -16,9 +16,10 @@ import {applyOp, type Op} from '../shared/ops';
 import {capSrcToTl, emptyProject, layoutSegments, placedCaptions, placedZooms, projectDuration, sourceToTimeline, timelineToSource, fmt} from '../shared/timeline';
 import {PRESETS} from '../shared/presets';
 import * as media from './media';
-import {exportVideo, still} from './render';
+import {remotionExport, remotionStill, remotionGraphicsClips, remotionAvailable, needsRemotion, RemotionUnavailable} from './render';
 import {Library} from './library';
-import {fastExport, fastRenderBlockers} from './fastrender';
+import {ffmpegRender, ffmpegStill, ffCaps, planFfmpeg, type FfPlan} from './ffrender';
+import {capabilities, whisperMissing, whisperStatus} from './capabilities';
 import {runQa} from './qa';
 import {mountStoryboard, startStoryboard} from './storyboard';
 import {describeChange} from './changes';
@@ -100,6 +101,28 @@ class HttpError extends Error {
   ) {
     super(msg);
   }
+}
+
+// ---------------------------------------------------------------- rendering: ffmpeg always, Remotion when installed
+const ffOpts = () => ({dataDir: DATA, lutDir: library.lutDir, caps: ffCaps(remotionAvailable()), gfx: gfxClips});
+function gfxClips(p: Project, dir: string, items: {a: number; b: number}[], from: number, to: number, onProgress: (k: number) => void) {
+  return remotionGraphicsClips(p, MEDIA_BASE, dir, items, from, to, onProgress);
+}
+let remotionStillBroken = false;
+/** The frame at `time` as the viewer will see it. Remotion when installed (falls back to ffmpeg if it fails), else ffmpeg. */
+async function still(p: Project, time: number, scale = 0.5): Promise<Buffer> {
+  if (remotionAvailable() && !remotionStillBroken) {
+    try {
+      return await remotionStill(p, MEDIA_BASE, time, scale);
+    } catch (e) {
+      // e.g. the headless browser cannot start: keep the agents' eyes working with the ffmpeg renderer
+      console.warn(`Remotion still failed, using the ffmpeg renderer for frames from now on: ${String((e as Error).message).split('\n')[0]}`);
+      remotionStillBroken = true;
+    }
+  }
+  const o = ffOpts();
+  // stills must be quick: no Remotion graphics pass inside the ffmpeg still
+  return ffmpegStill(p, time, scale, {...o, caps: {...o.caps, remotion: false}, gfx: undefined});
 }
 
 // ---------------------------------------------------------------- realtime
@@ -196,7 +219,7 @@ const h =
       const out = await fn(req, res);
       if (out !== undefined && !res.headersSent) res.json(out);
     } catch (e: any) {
-      const status = e instanceof HttpError ? e.status : 400;
+      const status = e instanceof HttpError || e instanceof RemotionUnavailable ? e.status : 400;
       if (!res.headersSent) res.status(status).json({error: e.message ?? String(e)});
     }
   };
@@ -388,23 +411,23 @@ app.post(
 app.get('/media/:id/clean', (req, res) => {
   const a = findAsset(req.params.id);
   if (!a?.cleanAudio) return res.status(404).end();
-  res.sendFile(a.cleanAudio, {acceptRanges: true});
+  res.sendFile(a.cleanAudio, {acceptRanges: true, dotfiles: 'allow'});
 });
 // editor preview: serve the proxy when there is one
 app.get('/preview/:id/clean', (req, res) => {
   const a = findAsset(req.params.id);
   if (!a?.cleanAudio) return res.status(404).end();
-  res.sendFile(a.cleanAudio, {acceptRanges: true});
+  res.sendFile(a.cleanAudio, {acceptRanges: true, dotfiles: 'allow'});
 });
 app.get('/preview/:id', (req, res) => {
   const a = findAsset(req.params.id);
   if (!a) return res.status(404).end();
-  res.sendFile(a.proxy && fs.existsSync(a.proxy) ? a.proxy : a.path, {acceptRanges: true});
+  res.sendFile(a.proxy && fs.existsSync(a.proxy) ? a.proxy : a.path, {acceptRanges: true, dotfiles: 'allow'});
 });
 app.get('/media/:id', (req, res) => {
   const a = findAsset(req.params.id);
   if (!a) return res.status(404).end();
-  res.sendFile(a.path, {acceptRanges: true});
+  res.sendFile(a.path, {acceptRanges: true, dotfiles: 'allow'});
 });
 app.use('/thumbs', express.static(path.join(DATA, 'thumbs'), {maxAge: '1d'}));
 app.use('/output', express.static(path.join(DATA, 'output')));
@@ -426,7 +449,7 @@ app.get(
       if (!hit) throw new Error('no footage at that time');
       img = await media.grabFrame(p.assets.find((x) => x.id === hit.segment.assetId)!.path, hit.src, num(req.query.width, 960));
     } else {
-      img = await still(p, MEDIA_BASE, time, num(req.query.scale, 0.5));
+      img = await still(p, time, num(req.query.scale, 0.5));
     }
     if (req.query.agent) broadcast({type: 'presence', projectId: p.id, agent: agentOf(req), at: {time, lane: 'preview'}});
     res.type('jpeg').send(img);
@@ -468,7 +491,7 @@ app.get(
     const p = getProject(pid(req));
     if (req.query.agent) broadcast({type: 'presence', projectId: p.id, agent: agentOf(req), at: {time: num(req.query.time, 0)!, lane: 'color'}});
     const time = num(req.query.time, 0)!;
-    const frame = await still(p, MEDIA_BASE, time, 0.5);
+    const frame = await still(p, time, 0.5);
     res.type('png').send(await media.scope(frame, (req.query.kind as any) ?? 'waveform'));
   }),
 );
@@ -595,11 +618,13 @@ app.post(
     const p = getProject(pid(req));
     const a = p.assets.find((x) => x.id === req.body.assetId) ?? p.assets.find((x) => x.id === p.segments[0]?.assetId);
     if (!a) throw new Error('asset not found');
+    // no transcription backend: say so in one line and point at SRT import instead of failing deep inside Python
+    if (!whisperStatus(true).available) throw new HttpError(409, whisperMissing());
     const agent = agentOf(req);
     log(p.id, agent, `transcribing ${a.name}…`, {time: 0, lane: 'caption'});
     const json = await new Promise<string>((resolve, reject) => {
       const pr = spawn(PYTHON, [path.join(root, 'server', 'transcribe.py'), a.path, req.body.language ?? 'auto', req.body.model ?? config.whisperModel], {
-        env: {...process.env, TMPDIR: config.tmpDir, TEMP: config.tmpDir, TMP: config.tmpDir, WHISPER_CLI: config.whisperCli, WHISPER_CPP_MODEL: config.whisperCppModel, FFMPEG: config.ffmpeg, PYTHONIOENCODING: 'utf-8'},
+        env: {...process.env, STUDIO_ASR_SCRIPT: config.asrScript, TMPDIR: config.tmpDir, TEMP: config.tmpDir, TMP: config.tmpDir, WHISPER_CLI: config.whisperCli, WHISPER_CPP_MODEL: config.whisperCppModel, FFMPEG: config.ffmpeg, PYTHONIOENCODING: 'utf-8'},
       });
       let out = '';
       let err = '';
@@ -685,19 +710,37 @@ interface Job {
   output?: string;
   url?: string;
   error?: string;
+  engine?: Engine;
+  /** what the ffmpeg renderer left out / drew in a simpler form */
+  omitted?: string[];
+  approximated?: string[];
+  subtitles?: string;
 }
 const jobs = new Map<string, Job>();
 
-/** engine 'auto' uses the fast ffmpeg path whenever the project allows it. */
-async function exportAny(p: Project, opts: {output: string; start?: number; end?: number; normalizeAudio?: boolean; crf?: number; scale?: number}, engine: string, onProgress: (k: number, stage: string) => void): Promise<'fast' | 'remotion'> {
-  const blockers = fastRenderBlockers(p);
-  const ranged = opts.start !== undefined || opts.end !== undefined || (opts.scale ?? 1) !== 1;
-  if (engine === 'fast' || (engine === 'auto' && !blockers.length && !ranged)) {
-    await fastExport(p, {output: opts.output, mediaBase: MEDIA_BASE, dataDir: DATA, lutDir: library.lutDir}, onProgress);
-    return 'fast';
+type Engine = 'ffmpeg' | 'remotion';
+/**
+ * Pick the renderer. 'ffmpeg' (alias 'fast') needs only ffmpeg. 'remotion' needs the optional Remotion renderer.
+ * 'auto' uses ffmpeg unless it would leave something out or approximate it AND Remotion is installed.
+ */
+function chooseEngine(p: Project, engine: string): {engine: Engine; plan: FfPlan} {
+  const plan = planFfmpeg(p, ffCaps(remotionAvailable()));
+  if (engine === 'remotion') {
+    if (!remotionAvailable()) throw new RemotionUnavailable(needsRemotion('The "full (Remotion)" export engine'));
+    return {engine: 'remotion', plan};
   }
-  await exportVideo(p, MEDIA_BASE, {...opts, normalizeAudio: opts.normalizeAudio ?? true}, onProgress);
-  return 'remotion';
+  if (engine === 'ffmpeg' || engine === 'fast') return {engine: 'ffmpeg', plan};
+  if (engine !== 'auto') throw new HttpError(400, `unknown engine "${engine}" - use auto, ffmpeg or remotion`);
+  return {engine: remotionAvailable() && (plan.omitted.length || plan.approximated.length) ? 'remotion' : 'ffmpeg', plan};
+}
+async function exportAny(p: Project, opts: {output: string; start?: number; end?: number; normalizeAudio?: boolean; crf?: number; scale?: number}, engine: string, onProgress: (k: number, stage: string) => void): Promise<{engine: Engine; omitted: string[]; approximated: string[]; subtitles?: string}> {
+  const c = chooseEngine(p, engine);
+  if (c.engine === 'remotion') {
+    await remotionExport(p, MEDIA_BASE, {...opts, normalizeAudio: opts.normalizeAudio ?? true}, onProgress);
+    return {engine: 'remotion', omitted: [], approximated: []};
+  }
+  const r = await ffmpegRender(p, {...ffOpts(), output: opts.output, start: opts.start, end: opts.end, scale: opts.scale, normalizeAudio: opts.normalizeAudio ?? true}, onProgress);
+  return {engine: 'ffmpeg', omitted: r.omitted, approximated: r.approximated, subtitles: r.subtitles};
 }
 app.post(
   '/api/export',
@@ -706,12 +749,14 @@ app.post(
     const snapshotProject = structuredClone(p);
     const safe = p.name.replace(/[^\wঀ-৿\- ]/g, '_').trim() || 'export';
     const output = path.resolve(req.body.output ?? path.join(DATA, 'output', `${safe}-${Date.now()}.mp4`));
-    const job: Job = {id: newId(), projectId: p.id, status: 'running', progress: 0, stage: 'bundling', output};
+    const engineReq = String(req.body.engine ?? 'auto');
+    const chosen = chooseEngine(p, engineReq); // throws a one-line 409 when "remotion" is asked for but not installed
+    const job: Job = {id: newId(), projectId: p.id, status: 'running', progress: 0, stage: 'starting', output, engine: chosen.engine, ...(chosen.engine === 'ffmpeg' ? {omitted: chosen.plan.omitted, approximated: chosen.plan.approximated} : {})};
     jobs.set(job.id, job);
     const agent = agentOf(req);
     log(p.id, agent, `export started → ${path.basename(output)}`, {time: 0, lane: 'preview'});
     let last = 0;
-    exportAny(snapshotProject, {output, start: num(req.body.start), end: num(req.body.end), normalizeAudio: req.body.normalizeAudio ?? true, crf: num(req.body.crf), scale: num(req.body.scale)}, String(req.body.engine ?? 'auto'), (progress, stage) => {
+    exportAny(snapshotProject, {output, start: num(req.body.start), end: num(req.body.end), normalizeAudio: req.body.normalizeAudio ?? true, crf: num(req.body.crf), scale: num(req.body.scale)}, chosen.engine, (progress, stage) => {
       job.progress = progress;
       job.stage = stage;
       if (Date.now() - last > 400 || progress === 1) {
@@ -719,12 +764,14 @@ app.post(
         broadcast({type: 'job', job});
       }
     })
-      .then((engine) => {
+      .then((r) => {
         job.status = 'done';
-        job.stage = `done (${engine === 'fast' ? 'fast ffmpeg' : 'Remotion'} render)`;
+        job.stage = `done (${r.engine === 'ffmpeg' ? 'ffmpeg' : 'Remotion'} render)`;
+        Object.assign(job, {engine: r.engine, omitted: r.omitted, approximated: r.approximated, subtitles: r.subtitles});
         if (output.startsWith(path.join(DATA, 'output'))) job.url = `/output/${encodeURIComponent(path.basename(output))}`;
         broadcast({type: 'job', job});
-        log(p.id, agent, `export finished: ${path.basename(output)} · ${engine === 'fast' ? 'fast ffmpeg engine' : 'Remotion engine'}`);
+        const left = r.omitted.length ? ` · left out: ${r.omitted.join('; ')}` : '';
+        log(p.id, agent, `export finished: ${path.basename(output)} · ${r.engine === 'ffmpeg' ? 'ffmpeg renderer' : 'Remotion renderer'}${left}`);
       })
       .catch((e) => {
         job.status = 'error';
@@ -748,9 +795,14 @@ app.get(
   }),
 );
 app.get('/api/export/engine', h((req) => {
-  const b = fastRenderBlockers(getProject(pid(req)));
-  return {fast: b.length === 0, blockers: b};
+  const p = getProject(pid(req));
+  const plan = planFfmpeg(p, ffCaps(remotionAvailable()));
+  const r = capabilities().remotion;
+  const auto = chooseEngine(p, 'auto').engine;
+  // fast/blockers kept for older clients
+  return {auto, ffmpeg: plan, remotion: {available: r.available, reason: r.reason, enable: r.enable}, fast: plan.omitted.length + plan.approximated.length === 0, blockers: [...plan.omitted, ...plan.approximated]};
 }));
+app.get('/api/capabilities', h(() => capabilities()));
 app.get('/api/jobs/:id', h((req) => jobs.get(String(req.params.id)) ?? {error: 'not found'}));
 
 // ---------------------------------------------------------------- library: LUTs, SFX, music
@@ -758,7 +810,7 @@ app.use('/library/sfx', express.static(path.join(DATA, 'library', 'sfx')));
 app.get('/luts/:file', (req, res) => {
   const f = path.join(library.lutDir, path.basename(String(req.params.file)));
   if (!fs.existsSync(f)) return res.status(404).end();
-  res.type('text/plain').sendFile(f);
+  res.type('text/plain').sendFile(f, {dotfiles: 'allow'});
 });
 app.get(
   '/api/library',
@@ -954,16 +1006,20 @@ app.post(
     p.captionStyle.enabled = false;
     p.overlays = p.overlays.filter((o) => o.type === 'image');
     const portrait = p.height > p.width;
+    let note: string | undefined;
     if (req.body.title) {
-      p.overlays.push({id: 'thumb-title', type: 'kinetic', start: Math.max(0, time - 3), end: time + 1, text: String(req.body.title), x: req.body.x ?? (portrait ? 0.5 : 0.3), y: req.body.y ?? (portrait ? 0.25 : 0.45), size: req.body.size ?? (portrait ? 120 : 130), rotation: -3, font: req.body.font ?? 'Anton', color: req.body.color});
+      // the kinetic title needs Remotion; the ffmpeg renderer draws a plain text title (needs libass)
+      const kind = remotionAvailable() ? 'kinetic' : 'text';
+      if (kind === 'text' && !ffCaps(false).libass) note = 'title left out: drawing text needs Remotion or an ffmpeg with libass';
+      p.overlays.push({id: 'thumb-title', type: kind, start: Math.max(0, time - 3), end: time + 1, text: String(req.body.title), x: req.body.x ?? (portrait ? 0.5 : 0.3), y: req.body.y ?? (portrait ? 0.25 : 0.45), size: req.body.size ?? (portrait ? 120 : 130), rotation: -3, font: req.body.font ?? 'Anton', color: req.body.color});
     }
     if (req.body.zoom) p.color = {...p.color, contrast: p.color.contrast * 1.08, saturation: p.color.saturation * 1.15};
-    const img = await still(p, MEDIA_BASE, time, 1);
+    const img = await still(p, time, 1);
     const safe = src.name.replace(/[^\wঀ-৿\- ]/g, '_').trim() || 'thumb';
     const file = path.join(DATA, 'output', `${safe}-thumb-${Date.now()}.jpg`);
     fs.writeFileSync(file, img);
     log(src.id, agentOf(req), `thumbnail rendered @ ${fmt(time)}`, {time, lane: 'preview'});
-    return {file, url: `/output/${encodeURIComponent(path.basename(file))}`};
+    return {file, url: `/output/${encodeURIComponent(path.basename(file))}`, ...(note ? {note} : {})};
   }),
 );
 
@@ -1051,7 +1107,7 @@ app.get('/api/batch/:id', h((req) => batches.get(String(req.params.id)) ?? {erro
 mountNotes(app, {
   DATA,
   broadcast,
-  grab: (id, t) => still(getProject(id), MEDIA_BASE, t, 0.5),
+  grab: (id, t) => still(getProject(id), t, 0.5),
   projectName: (id) => projects.get(id)?.name ?? id,
   ffmpeg: media.FFMPEG,
   spokenAt: (id, t, t2) => {
@@ -1070,7 +1126,7 @@ mountStoryboard(app);
 const dist = path.join(root, 'dist');
 if (fs.existsSync(dist)) {
   app.use(express.static(dist));
-  app.get(/^\/(?!api|media|preview|thumbs|output|luts|library).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  app.get(/^\/(?!api|media|preview|thumbs|output|luts|library).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html'), {dotfiles: 'allow'}));
 }
 
 const server = http.createServer(app);
@@ -1090,6 +1146,9 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 });
 server.listen(PORT, config.host, () => {
   console.log(`Studio server on ${config.internalUrl}  (data: ${DATA})`);
+  const c = capabilities();
+  console.log(`renderer: ${c.renderer}${c.remotion.available ? '' : `. ${c.remotion.reason}; to enable it: ${c.remotion.enable}`}`);
+  console.log(`captions: ${c.whisper.available ? `automatic (${c.whisper.engines.join(', ')})` : `SRT import only (${c.whisper.reason})`}; burned in: ${c.libass.available ? 'yes (libass)' : 'no - this ffmpeg has no libass, captions become a subtitle track'}`);
   void fsp.mkdir(path.join(DATA, 'output'), {recursive: true});
   void startStoryboard();
 });

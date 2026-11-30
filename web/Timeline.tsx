@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {Locus, Project} from '../shared/types';
 import {agentColor, fmt, layoutSegments, placedCaptions, placedZooms, projectDuration} from '../shared/timeline';
-import {get, op, openTab, set, useStore, type Selection} from './store';
+import {get, op, openTab, remotionMissing, set, toast, useStore, type Selection} from './store';
 import {seek} from './player';
 import {CursorIcon} from './App';
 import {TIMELINE_LANES} from './AgentLayer';
@@ -483,6 +483,8 @@ function dropAsset(assetId: string, t: number, lane: Locus['lane'] | null) {
     const sfx = lane === 'sfx';
     op({type: 'add_audio', clip: {assetId, start: t, in: 0, out: a.duration, volume: sfx ? 0.8 : 0.5, fadeIn: sfx ? 0 : 1, fadeOut: sfx ? 0 : 2, duck: !sfx, lane: sfx ? 'sfx' : 'music'}});
   } else if (a.kind === 'lottie') {
+    const missing = remotionMissing('Lottie animations');
+    if (missing) return toast(missing);
     op({type: 'add_overlay', overlay: {type: 'lottie', assetId, start: t, end: t + Math.max(1, a.duration), x: 0.5, y: 0.5, w: 0.35}});
   }
 }

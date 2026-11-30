@@ -4,6 +4,7 @@
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
+import fs from 'node:fs';
 import {config} from '../server/config.mjs';
 
 // STUDIO_URL, or built from PORT / STUDIO_HOST (environment or .env in the repo folder)
@@ -54,10 +55,21 @@ All times in tools are TIMELINE seconds unless a parameter says "source".
 Workflow: studio_overview → look (view_sheet / view_frame / get_transcript) → edit → verify with view_frame (mode=render) → export.
 For parallel work split by responsibility and give each sub-agent its own agent name (cut, zoom, subs, color, brand, mix, motion, qa).
 Do cutting first (it moves timeline times), then zooms/overlays/audio/colour in parallel, then QA.
-Call \`library\` to see LUTs, sounds, effects, transitions, caption presets and saved presets.`,
+Call \`library\` to see LUTs, sounds, effects, transitions, caption presets and saved presets.
+Optional components: call \`capabilities\` once. Without the optional Remotion renderer, motion-graphics overlays (kinetic, shape, counter, lottie, subscribe, stat, comment, post, icons, network, growth) are not drawn in frames or ffmpeg exports - prefer title, lowerThird, text, image and broll then. Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
   },
 );
 
+server.registerTool('capabilities', {description: 'What this Studio installation can do: renderer (ffmpeg, plus Remotion if installed), automatic captions (Whisper) or SRT import only, burned-in captions (libass), and the feature table saying which feature needs which optional component. Each unavailable item has one line on why and how to enable it.'}, async () => {
+  const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; libass: {available: boolean; enable: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
+  return text({
+    renderer: c.renderer,
+    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}`,
+    automaticCaptions: c.whisper.available ? `available (${c.whisper.engines.join(', ')})` : `unavailable: ${c.whisper.reason}. Instead: ${c.whisper.fallback}`,
+    burnedInCaptions: c.libass.available ? 'available' : `unavailable: this ffmpeg has no libass; exports carry captions as a subtitle track`,
+    unavailableFeatures: c.features.filter((f) => !f.available).map((f) => `${f.feature} - needs ${f.needsLabel}; without it: ${f.without}`),
+  });
+});
 server.registerTool('studio_overview', {description: 'Full timeline state: format, duration, segments, zooms, overlays, audio, grade, assets (with ids).', inputSchema: {project}}, async ({project}) => text(await api('GET', '/api/timeline' + qs({project}))));
 server.registerTool('review_notes', {description: 'Frame review notes the user left in the editor: time or range, x/y point and drawn area on the frame (0..1), what to change, the caption spoken there, and picture paths (crop = close-up of the drawing). Default status=sent = waiting for you; read history for "still there" replies.', inputSchema: {status: z.enum(['open', 'sent', 'done']).optional()}}, async ({status}) => text(await api('GET', '/api/notes' + qs({status: status ?? 'sent'}))));
 server.registerTool('resolve_note', {description: 'After fixing a review note, mark it fixed and say in one short line what you changed, with numbers (the user then approves it or sends it back as still there).', inputSchema: {id: z.string(), resolution: z.string(), agent}}, async ({id, resolution, agent: a}) => text(await api('POST', `/api/notes/${id}/resolve`, {resolution, agent: a ?? DEFAULT_AGENT})));
@@ -82,7 +94,7 @@ server.registerTool(
 server.registerTool(
   'view_frame',
   {
-    description: 'SEE one frame. mode=render shows exactly what the export will look like (grade, zoom, captions, overlays). mode=source shows the raw footage at that timeline time. Pass asset + time to look at raw source time of an asset.',
+    description: 'SEE one frame. mode=render shows what the export will look like (grade, zoom, captions, overlays; drawn by Remotion when installed, otherwise by the ffmpeg renderer, which does not draw motion-graphics overlays and needs libass for captions/text). mode=source shows the raw footage at that timeline time. Pass asset + time to look at raw source time of an asset.',
     inputSchema: {time: z.number(), mode: z.enum(['render', 'source']).default('render'), asset: z.string().optional().describe('asset id: time becomes SOURCE seconds of that asset'), project, agent},
   },
   async ({time, mode, asset, project, agent: a}) => image('/api/frame' + qs({time, mode, asset, project, agent: a ?? DEFAULT_AGENT, scale: 0.5, width: 960}), `frame @ ${time}s (${asset ? 'source of ' + asset : mode})`),
@@ -106,13 +118,17 @@ server.registerTool(
 // ------------------------------------------------------------------ analysis
 server.registerTool(
   'transcribe',
-  {description: 'Run Whisper speech-to-text on an asset (default: first main-track asset) and set word-timed captions. Language: "auto" (default) detects it — English videos get English captions, Bangla videos Bangla captions; force with "bn" or "en".', inputSchema: {assetId: z.string().optional(), language: z.string().default('auto'), model: z.string().optional(), maxWords: z.number().default(6), project, agent}},
+  {description: 'Needs the optional Python + Whisper engine (see capabilities); without it this returns a one-line error - use import_srt instead. Run Whisper speech-to-text on an asset (default: first main-track asset) and set word-timed captions. Language: "auto" (default) detects it — English videos get English captions, Bangla videos Bangla captions; force with "bn" or "en".', inputSchema: {assetId: z.string().optional(), language: z.string().default('auto'), model: z.string().optional(), maxWords: z.number().default(6), project, agent}},
   async ({assetId, language, model, maxWords, project, agent: a}) => text(await api('POST', '/api/transcribe', {assetId, language, model, maxWords, project, agent: a ?? 'subs'})),
 );
 server.registerTool(
   'import_srt',
-  {description: 'Load captions from SRT text (times relative to the source asset).', inputSchema: {srt: z.string(), assetId: z.string().optional(), project, agent}},
-  async ({srt, assetId, project, agent: a}) => text(await api('POST', '/api/captions/srt', {srt, assetId, project, agent: a ?? 'subs'})),
+  {description: 'Load captions from an SRT file (absolute `path`) or SRT text (`srt`). Times are relative to the source asset (default: the first main-track asset). Works without any transcription engine.', inputSchema: {srt: z.string().optional(), path: z.string().optional().describe('absolute path of an .srt file'), assetId: z.string().optional(), project, agent}},
+  async ({srt, path: file, assetId, project, agent: a}) => {
+    if (!srt && !file) throw new Error('give either srt (the text) or path (an .srt file)');
+    const body = srt ?? fs.readFileSync(String(file), 'utf8');
+    return text(await api('POST', '/api/captions/srt', {srt: body, assetId, project, agent: a ?? 'subs'}));
+  },
 );
 server.registerTool(
   'find_silences',
@@ -141,6 +157,7 @@ CAPTIONS: add_caption{start,end,text} | update_caption{id,text?,words?:[{t0,t1,w
   caption presets: classic|karaoke|lime|stagger|minimal|box|outline|kinetic(one word at a time)|neon|lectureBar(board classes)|underline|gradient|shadow3d|reveal|bounce|duo|glass|tag(sticker tags)|focus
 OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} | delete_overlay{id}
   title{text,subtitle} | lowerThird{text,subtitle} | text{text,x,y,size,color,font,animation:none|fade|pop|slide|typewriter|words}
+  MOTION GRAPHICS - need the optional Remotion renderer (see capabilities); without it they are not drawn in frames or exports:
   kinetic{text ("*word*" = accent colour, "\\n" = line break),x,y,size,rotation,font} – big stacked motion typography for hooks
   shape{shape:arrow|circle|underline|box|highlight|check|cross,x,y,w,h,rotation,color,stroke} – draws itself on; use to point at board text
   counter{from,to,prefix,suffix,text,x,y,size} | progress{size,color} (set start 0, end = duration) | subscribe{text,subtitle,x,y}
@@ -149,7 +166,8 @@ OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} |
   icons{items:[{label,icon:briefcase|user|book|users|heart|star|rocket|mic|camera|globe|trending|sparkles|target|lightbulb|play|home|graduation|building|tools, at (s after start)}],x,y,size,color} – glowing badges popping on each spoken word (lists of 2-4 things)
   network{text,subtitle,color,x,y (ring centre = the speaker's face),size (ring scale %)} – community orbit scene: speaker's face stays visible in a glowing ring, the rest darkens, people nodes orbit; 1.3-2 s; don't overlap a zoom ("community", "people", "network", "connect")
   growth{text,x,y,size,color} – growth line chart that draws upward ("opportunities", "results", "growth")
-  image{assetId,x,y,w,radius,border,borderColor,shadow} (also video PiP) | broll{assetId,in,muted} | lottie{assetId,x,y,w}
+  lottie{assetId,x,y,w}
+  Drawn by every renderer: title{text,subtitle} | lowerThird{text,subtitle} | text{...} (these three need libass when Remotion is absent) | image{assetId,x,y,w,radius,border,borderColor,shadow} (also video PiP) | broll{assetId,in,muted} | progress
 AUDIO: add_audio{clip:{assetId,start,in,out,volume,fadeIn,fadeOut,duck,lane:'music'|'sfx'}} | update_audio{id,patch} | delete_audio{id}  (library sounds: use add_sfx tool)
 OTHER: set_meta{name?,width?,height?,fps?} | set_brand{patch:{primary,secondary,text,font,logoAssetId,logoCorner}} | add_marker{time,label,kind:'note'|'chapter'} | delete_marker{id} | apply_preset{name: lecture|reel|square|ad|cinematic}
 Fonts: Hind Siliguri, Anek Bangla, Baloo Da 2, Noto Sans Bengali, Noto Serif Bengali, Tiro Bangla, Galada, Mina, Atma, Inter, Bebas Neue, Anton, Montserrat, Poppins, Oswald, Fraunces, Permanent Marker (Latin fonts fall back to Hind Siliguri for Bengali).`;
@@ -212,7 +230,7 @@ server.registerTool(
 server.registerTool('chapters', {description: 'YouTube chapter list from chapter markers (add them with edit → add_marker kind "chapter").', inputSchema: {project}}, async ({project}) => text(await api('GET', '/api/chapters' + qs({project}))));
 server.registerTool(
   'thumbnail',
-  {description: 'Render a thumbnail JPG from the frame at `time` with a big kinetic title ("*word*" accents). Returns the file path; look at it with view_frame-like judgement before delivering.', inputSchema: {time: z.number(), title: z.string().optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().optional(), font: z.string().optional(), project, agent}},
+  {description: 'Render a thumbnail JPG from the frame at `time` with a big title (kinetic with Remotion, plain text with the ffmpeg renderer; "*word*" accents need Remotion). Returns the file path; look at it with view_frame-like judgement before delivering.', inputSchema: {time: z.number(), title: z.string().optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().optional(), font: z.string().optional(), project, agent}},
   async (args) => text(await api('POST', '/api/thumbnail', {...args, agent: args.agent ?? 'brand'})),
 );
 server.registerTool(
@@ -230,7 +248,7 @@ server.registerTool(
 );
 server.registerTool(
   'export_video',
-  {description: 'Render the project to MP4 (H.264, loudness-normalised to -14 LUFS). engine "auto" uses the fast ffmpeg engine (much faster, ideal for long lectures) when the edit allows it, otherwise Remotion. Returns a job id; poll with export_status.', inputSchema: {output: z.string().optional().describe('absolute output path'), start: z.number().optional(), end: z.number().optional(), engine: z.enum(['auto', 'fast', 'remotion']).default('auto'), normalizeAudio: z.boolean().default(true), project, agent}},
+  {description: 'Render the project to MP4 (H.264, loudness-normalised to -14 LUFS). engine "ffmpeg" (alias "fast") needs only ffmpeg; "remotion" needs the optional Remotion renderer; "auto" uses ffmpeg unless it would leave something out and Remotion is installed. The job lists anything the ffmpeg renderer left out (omitted) or simplified (approximated). Returns a job id; poll with export_status.', inputSchema: {output: z.string().optional().describe('absolute output path'), start: z.number().optional(), end: z.number().optional(), engine: z.enum(['auto', 'ffmpeg', 'fast', 'remotion']).default('auto'), normalizeAudio: z.boolean().default(true), project, agent}},
   async (args) => text(await api('POST', '/api/export', {...args, agent: args.agent ?? DEFAULT_AGENT})),
 );
 server.registerTool('export_status', {description: 'Progress of an export job.', inputSchema: {jobId: z.string()}}, async ({jobId}) => text(await api('GET', `/api/jobs/${jobId}`)));

@@ -1,37 +1,11 @@
 // Starts the real server on a free port with an empty data folder: first run must create everything and serve.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {DATA_SUBDIRS, ROOT} from '../server/config.mjs';
-
-const hasFfmpeg = !spawnSync('ffmpeg', ['-version']).error && !spawnSync('ffprobe', ['-version']).error;
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const p = (s.address() as net.AddressInfo).port;
-      s.close(() => resolve(p));
-    });
-    s.on('error', reject);
-  });
-}
-
-function startServer(env: Record<string, string>) {
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(ROOT, 'server', 'index.ts')], {
-    cwd: ROOT,
-    env: {...process.env, STUDIO_CHECKED: '', STORYBOARD_DIR: '', ...env},
-  });
-  let out = '';
-  let err = '';
-  child.stdout.on('data', (d) => (out += d));
-  child.stderr.on('data', (d) => (err += d));
-  const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
-  return {child, exited, output: () => ({out, err})};
-}
+import {freePort, hasFfmpeg, startServer} from './lib/server';
 
 test('first run with an empty data folder creates it and serves the API', {skip: !hasFfmpeg && 'ffmpeg not installed', timeout: 120_000}, async () => {
   const data = path.join(ROOT, '.cache', `test-start-${process.pid}`);

@@ -14,4 +14,4 @@ Do NOT add motion graphics, sound effects, music, zoom-punches or transitions un
 4. In parallel: `subs` (fix caption spelling), `color` (S-Log3 LUT if needed, neutral exposure/white balance), and audio: `enhance_voice` only (no music).
 5. Board zooms only where the text is genuinely hard to read (`zoom` agent, max a few per lecture).
 6. `qa` agent: check every cut point for jumps or cut words.
-7. Report what was removed (with timestamps) and the markers left for me; export with engine "auto" (fast ffmpeg) if I said so.
+7. Report what was removed (with timestamps) and the markers left for me; export with engine "auto" (the ffmpeg renderer unless Remotion is installed and needed) if I said so.

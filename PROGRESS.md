@@ -151,10 +151,209 @@ No keys, tokens or e-mail addresses were found.
 1. **The git history must not be published.** The first commit ("clean copy of the private project") and the brief commit still contain the drive paths, the brand names and the owner's name. The brief says the public history starts fresh. Publish from a new orphan branch or repository with one squashed commit. I did not rewrite history here, because each phase is meant to add a commit.
 2. **Delete the local tooling files before publishing**, after O5: `OSS_BRIEF.md`, `run-oss.sh`, `opencode.json` and `logs/`. They are no longer tracked and are in `.gitignore`. I could not delete them yet, because the running release pipeline reads them.
 3. `.cache/private-terms.txt` is local and ignored. Keep it while the phases run so the privacy test checks the names; delete it with `.cache/` at the end.
-4. O2: make Remotion optional and investigate the headless-browser timeout above.
+4. ~~O2: make Remotion optional and investigate the headless-browser timeout above.~~ Done in O2, see below.
 5. O3: notes, the review UI and the storyboard code credit ideas from "VideoHub (MIT)". O3 should record this in `THIRD-PARTY.md`, including whether any code was copied.
 6. O4: these still need an English rewrite and a check of their claims:
    - The README intro and feature table. They are still the old text, partly Bengali, and claims such as "29 tools" have not been checked.
    - The Storyboard pane UI text.
    - The agent and command prompts in `.claude/`, which assume Bengali lectures (for example, the subs agent defaults to `bn`).
 7. This Homebrew ffmpeg has no libass or drawtext. `npm run doctor` reports this, but O4's troubleshooting docs should mention it.
+
+## Phase O2: free for everyone - Remotion becomes optional
+
+Status: **done**. The open items are listed at the end of this section.
+
+### What changed
+
+**Remotion is no longer installed by default.**
+- The six Remotion packages were removed from the root `package.json`, and `package-lock.json` was regenerated. `npm install` installed 124 fewer packages, and a fresh install now has no `remotion` or `@remotion/*` anywhere in `node_modules`.
+- `@remotion/media-utils` was not used, so it was dropped.
+- The packages now live in `remotion/package.json`, pinned to exact versions (4.0.543, `lottie-web` 5.13.0). `remotion/package-lock.json` is committed.
+- `npm run remotion:install` installs them into `remotion/node_modules`. It uses `--legacy-peer-deps` so that React still comes from the main install and there is only one copy of React.
+- `npm run remotion:status` reports whether Remotion is installed.
+- `npm run remotion:remove` deletes `remotion/node_modules` and the headless browser that Remotion downloads into `node_modules/.remotion`.
+- Each of these commands prints the licence line: Remotion is not MIT; it is free for individuals and companies of up to three people, and paid above that.
+- `STUDIO_REMOTION=off` makes an installed Remotion behave as if it were absent.
+
+**Nothing outside `remotion/` imports Remotion at load time.** A test enforces this.
+- `server/render.ts` loads `@remotion/bundler` and `@remotion/renderer` only when a feature asks for them, using `createRequire` anchored at `remotion/package.json`. When Remotion is absent it throws `RemotionUnavailable`, which the API returns as HTTP 409 with one line that says why and how to enable it.
+- The editor gets the Remotion player through a Vite virtual module (`virtual:remotion-preview`). It resolves to `remotion/Preview.tsx` only when Remotion was installed at build time; otherwise it is a stub.
+- The build writes `dist/build-info.json`. `npm start` rebuilds the editor UI when Remotion has been installed or removed since the last build.
+- Font data moved to `shared/fonts.ts` and the `@font-face` imports to `shared/fontfaces.ts`, because the editor used to import them from `remotion/`.
+- `npm run typecheck` (`scripts/typecheck.mjs`) checks the core with `tsconfig.json`, which excludes `remotion/`. It checks `remotion/` with `tsconfig.remotion.json` only when Remotion is installed.
+
+**New default renderer: `server/ffrender.ts`.** It replaces `fastrender.ts` and needs only ffmpeg. One ffmpeg run renders any timeline window.
+
+The old fast path refused much of this. The new renderer handles:
+- any number of clips, in any order;
+- constant speed changes, using `setpts` and chained `atempo`;
+- speed ramps, cut into up to 40 short constant-speed steps (sound is muted where the speed is not about 1×, as in the Remotion composition);
+- a grade and LUT per clip;
+- images on the main track;
+- ranged exports and output scaling;
+- picture and video picture-in-picture, B-roll, and title-card backgrounds.
+
+Other details:
+- Neighbouring pieces of the same clip are still read with one `select`, so a long lecture with hundreds of silence cuts stays a single decode, as before.
+- Zooms, punch-in and Ken Burns use `zoompan` on a frame supersampled up to 2×.
+- Effects:
+  - drawn natively: bw, sepia, blur, grain, RGB split, glow, mirror, letterbox;
+  - approximated: VHS (grain plus RGB split);
+  - left out: shake.
+- Transitions:
+  - dip, and fade on the first clip, are drawn as fades from black; flash is a fade from white;
+  - slide, wipe, zoom, whip, leak, and fade between clips are approximated as a fade from black, and the plan lists them.
+- Captions and text titles (title, lower third, text) are drawn by libass when ffmpeg has it.
+  - Without libass, captions go into the MP4 as a `mov_text` subtitle track plus an `.srt` file beside the export.
+  - The ASS script uses timeline times. The window is shifted with `setpts` around the `ass` filter, so a fade that started before the window is drawn at the right point.
+- Motion graphics (kinetic, shape, counter, lottie, subscribe, stat, comment, post, icons, network, growth):
+  - when Remotion is installed, Remotion renders them for the seconds they are on screen, and they are laid over the picture (as before);
+  - when it is not, they are left out.
+- `planFfmpeg()` lists in advance what will be **left out** and what will be **simplified**:
+  - The editor shows this next to Export (for example "2 will be left out").
+  - The export job returns the same lists (`omitted`, `approximated`), and the activity log repeats them.
+  - `GET /api/export/engine` returns the plan.
+- Engines:
+  - `ffmpeg` (alias `fast`);
+  - `remotion`, which returns a one-line 409 when Remotion is not installed;
+  - `auto`, which uses ffmpeg unless Remotion is installed and ffmpeg would leave something out or simplify it.
+
+**The agents' "eyes" work without Remotion.** Rendered frames (`/api/frame` and the MCP `view_frame`), scopes, thumbnails and review-note grabs now use `ffmpegStill` (a one-frame ffmpeg render).
+- When Remotion is installed, Studio tries it first. If Remotion fails, Studio logs one line and uses ffmpeg from then on.
+- Thumbnail titles are kinetic text with Remotion, and plain libass text without it. With neither, the title is left out and the response says so in `note`.
+
+**Built-in preview: `web/NativePreview.tsx`.** It uses no Remotion. The browser's own video and audio elements are kept in sync with a clock, so it handles:
+- cuts and clips in any order;
+- speed and speed ramps (through `playbackRate`);
+- the enhanced voice track;
+- music and sound effects, with fades and ducking;
+- B-roll and picture-in-picture video.
+
+It draws with CSS and SVG:
+- the grade (the same SVG filter maths as the composition), zooms, every transition and effect;
+- captions in simplified styles;
+- title, lower third and text overlays;
+- pictures, progress bars, vignette and logo.
+
+Known limits, shown in a badge on the monitor:
+- LUTs are not shown.
+- Motion graphics appear as dashed boxes labelled "needs Remotion".
+
+When Remotion is installed, the frame-exact Remotion player is used instead, and a toggle switches between the two.
+
+**Whisper is optional in the same way.**
+- `detectWhisper()` in `prereqs.mjs` finds Python plus mlx-whisper, faster-whisper, openai-whisper, whisper.cpp, or a custom `STUDIO_ASR_SCRIPT`. It is cached for a minute and re-checked before each transcription.
+- With no transcription backend:
+  - `POST /api/transcribe` returns a one-line 409 that points to SRT import.
+  - The "Auto captions" button is greyed out; clicking it shows that line.
+  - A new **Import SRT** file button sits next to it.
+  - The MCP `import_srt` tool now also accepts a file path.
+- The batch pipeline already skipped captions with a message.
+
+**One feature table.** `FEATURES` in `server/optional.mjs` says which feature needs which optional component and what happens without it:
+- `README.md` contains the identical table under "Optional components", and a test keeps the two in step.
+- `GET /api/capabilities` serves the table with what is available on this machine.
+- The new MCP tool `capabilities` returns it in short form.
+- `npm run doctor` also lists Remotion.
+- The README's top section now says plainly that Studio needs only Node.js and ffmpeg, and what Remotion costs larger companies.
+
+**How unavailable features are shown.**
+- In the editor, motion-graphic buttons (Quick GFX, Add at playhead, and Lottie from the media pool or the timeline) are greyed out when Remotion is absent. Clicking one shows one line: why, and `npm run remotion:install`. A note above the list says the same.
+- The engine menu shows "Remotion (not installed)".
+- The MCP instructions and the `motion` agent prompt tell agents to call `capabilities` and to use title, lower third, text, image and B-roll when Remotion is absent.
+
+**Bug fixed on the way.** Media, previews, clean audio, LUTs and note pictures returned 404 when their path contained a folder starting with a dot, such as `.cache` or a clone inside `~/.something`. Express `sendFile` ignores dot-folders by default; these calls now pass `dotfiles: 'allow'`. This affected the Remotion preview before O2 too.
+
+### How it was verified (same machine as O1: macOS, Apple Silicon, Node 24.13, Homebrew ffmpeg 9.0.2 without libass or drawtext, Python 3.9 without Whisper)
+
+**Basic checks.**
+- `npm run typecheck` exits 0 with Remotion absent (core only) and with Remotion installed (core plus `remotion/`).
+- `npm test`: 30 of 30 pass, with Remotion absent and with it installed. There are 10 new tests:
+  - `tests/optional.test.ts`:
+    - Remotion detection: absent, installed, switched off;
+    - no Remotion in the root `package.json`, and no Remotion imports outside `remotion/`;
+    - the README table matches `FEATURES`;
+    - the ffmpeg plan with and without Remotion and libass.
+  - `tests/ffrender.test.ts`, on generated media:
+    - pieces cover the main track exactly with a reorder, a speed change and a ramp;
+    - the filter graph;
+    - the ASS output;
+    - a full render with ffprobe checks of duration, codec and size;
+    - a ranged render;
+    - three single frames.
+  - `tests/server-no-remotion.test.ts` starts the real server with Remotion off:
+    - capabilities;
+    - import and edit, including a shape;
+    - SRT import;
+    - a rendered JPEG frame;
+    - the one-line 409 for `engine: remotion` and for `transcribe`;
+    - an ffmpeg export of the right length, whose job lists the shape as left out.
+
+**Proof with Remotion absent, on a fresh copy.** I copied exactly the publishable files to `./.cache/fresh-o2`.
+- `PORT=4140 npm start` ran `npm install`. 234 packages were installed, none of them Remotion.
+- It built the UI (`build-info.json`: `remotionPreview: false`) and started.
+- The server printed `renderer: ffmpeg. Remotion is not installed (it is optional); to enable it: npm run remotion:install, then restart Studio`.
+- `npm run typecheck` and `npm test` (30 of 30) also pass inside that copy.
+
+Against that server:
+- **`scripts/no-remotion-check.ts`: 22 of 22 checks pass.** The edit:
+  - imports two generated clips of different sizes and frame rates, a picture and music;
+  - cuts, splits and reorders;
+  - sets 2× speed on one clip and a speed ramp on another;
+  - adds a zoom, a project grade, a per-clip grade and a LUT;
+  - adds bw, mirror and glow effects, and dip and slide transitions;
+  - adds title, lower-third, text and kinetic overlays;
+  - adds a picture, B-roll, a progress bar, ducked music, a logo and SRT captions.
+
+  The checks:
+  - Four rendered frames, a contact sheet, a scope and a thumbnail come back.
+  - The plan lists the kinetic graphic as left out.
+  - The `remotion` engine and `transcribe` are refused with one line each.
+  - The full export is h264 1280×720 with aac and a `mov_text` subtitle track plus an `.srt`. It is 15.49 s long, matching the timeline exactly.
+  - A ranged export of 2–5 s is 3.00 s.
+- I looked at frames from the export. The zoom, picture, logo, progress bar and vignette are right. The mirror, the dip and the glow fall only on their own clips. The 2× and ramped clips show the expected source timecodes.
+- **`scripts/preview-check.ts` drove the real editor in headless Brave through the DevTools protocol, without extra packages: all checks pass.**
+  - The editor loads and uses the built-in preview.
+  - "Auto captions" is shown as unavailable, with its line.
+  - Import SRT is offered.
+  - The engine menu says "Remotion (not installed)".
+  - Space plays: a video element plays and the timecode moves from 00:00.00 to 00:02.50.
+  - Space pauses: the timecode stops.
+  - There are no page errors.
+  - The same checks pass against `npm run dev` (Vite on port 5199, proxying to the server).
+  - In the screenshots the video, mirror, zoom, captions, lower third, picture, logo, progress bar and the "needs Remotion" placeholder are all visible.
+- **`scripts/mcp-smoke.ts`** (now also calling `capabilities`, `import_srt` and `transcribe`) works through the real MCP server.
+  - `view_frame` now returns an image. It failed in O1 because it needed Remotion.
+  - `transcribe` returns the one-line error.
+
+**The libass path.** I downloaded an ffmpeg 7.1 build that has libass, from the `imageio-ffmpeg` wheel, into `./.cache`, and pointed `FFMPEG` at it.
+- The same 22 checks pass, now with "captions burned in, no subtitle track".
+- The title card, lower third, text and captions are visible in the export frames.
+- A bug was found and fixed on this path: titles and lower thirds were invisible in single frames and windows that start after the overlay. The ASS script now keeps timeline times and the window is shifted with `setpts`.
+
+**The Remotion path, with `npm run remotion:install`.**
+- Install took 37 s and added 168 packages to `remotion/node_modules`.
+- The Remotion typecheck passes.
+- The editor build includes a separate 797 kB Remotion preview chunk, and the browser check confirms the Remotion player is used.
+- Remotion's own downloaded headless shell (Chromium 158) hangs on this machine, even for `--dump-dom about:blank`. With `REMOTION_BROWSER` pointing at the installed Brave browser:
+  - a Remotion still rendered;
+  - a full `remotion` engine export finished (15.49 s);
+  - an ffmpeg export with Remotion-rendered graphics finished, with the kinetic text visible.
+- With the shell hanging, frames fell back to ffmpeg after one logged line, as designed.
+- Afterwards I ran `npm run remotion:remove`, so this working copy is back to the default (no Remotion). Typecheck and tests pass again in that state.
+
+**Privacy.** `node scripts/privacy-scan.mjs` scanned 102 publishable files and reported "Nothing found". No private term, path, key or e-mail was added in this phase.
+
+### Not verified / could not run
+- **Linux, WSL and Windows were not run.** As in O1, `ffrender.ts` escapes Windows paths for filter options, but this has not been run on Windows.
+- **The headless shell hang was diagnosed, not fixed.** On this machine Remotion's own headless shell hangs. This looks like a problem with this OS and that browser build, and is outside our code. The README now explains `REMOTION_BROWSER`. Remotion rendering with its default browser was therefore not verified here.
+- **Audio playback in the built-in preview** was checked only through the media elements' state (they play and seek). The audio was not listened to, because the headless browser was muted.
+- **Real Whisper transcription** was not run, because no engine is installed. Only the "unavailable" paths were tested.
+- **Long footage** (an hour-long lecture with hundreds of cuts) was not rendered in this phase. Only clips of up to 20 s were. The single-`select` design is the same as the old fast path, but its speed on long files was not measured.
+
+### Open items
+1. **Colour differs between the renderers.** In a side-by-side frame from the same project (teal-orange LUT at 60% plus a grade), the Remotion export looks lighter and more saturated than the ffmpeg export. The ffmpeg maths is the same as the old fast path. Which one matches the intended look was not investigated (the WebGL LUT versus `lut3d`, or the order of grade and LUT).
+2. **The built-in preview does not show LUTs** and simplifies caption animations. The monitor badge and the feature table both say so. `remotion/lut.tsx` has a WebGL LUT shader that could be ported to the built-in preview later.
+3. **Some UI text is still in Bengali** (for example the comment and note buttons on the monitor, the Storyboard pane, and the default overlay texts). This is left for O4's English pass.
+4. **`dist/` built while Remotion was installed contains the Remotion preview chunk.** `npm start` rebuilds automatically when Remotion is installed or removed, but a plain `npm run build` follows whatever is installed at that moment. This is documented in `vite.config.ts`.
+5. **Cleanup.** The test media, renders, browser profile, libass ffmpeg and fresh copy made for this phase were deleted from `./.cache` afterwards. `.cache/private-terms.txt` was kept, as O1 requires.

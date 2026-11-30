@@ -17,6 +17,20 @@ export interface Job {
   url?: string;
   output?: string;
   error?: string;
+  engine?: 'ffmpeg' | 'remotion';
+  /** what the ffmpeg renderer left out / drew in a simpler form */
+  omitted?: string[];
+  approximated?: string[];
+  subtitles?: string;
+}
+/** GET /api/capabilities: optional components and the feature table (server/capabilities.ts) */
+export interface Caps {
+  renderer: string;
+  remotion: {available: boolean; installed: boolean; version: string; reason: string; enable: string; licence: string};
+  whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string};
+  libass: {available: boolean; enable: string};
+  drawtext: {available: boolean};
+  features: {feature: string; needs: string; needsLabel: string; available: boolean; without: string; enable: string}[];
 }
 export type Selection = {kind: 'segment' | 'zoom' | 'caption' | 'overlay' | 'audio' | 'asset'; id: string} | null;
 export interface LibraryData {
@@ -58,6 +72,7 @@ interface State {
   notes: any[];
   commentMode: boolean;
   tour: any;
+  caps: Caps | null;
 }
 
 let state: State = {
@@ -93,6 +108,7 @@ let state: State = {
   notes: [],
   commentMode: false,
   tour: null,
+  caps: null,
   workspace: (() => {
     try {
       const q = new URLSearchParams(location.search).get('ws');
@@ -150,6 +166,7 @@ export function connect() {
   ws.onopen = () => {
     set({connected: true});
     loadLibrary();
+    loadCaps();
     // a new editor build was deployed while this page was open (server restart) → reload to get it
     fetch('/', {cache: 'no-store'})
       .then((r) => r.text())
@@ -216,6 +233,29 @@ export async function openProject(id: string) {
   const p = await api<Project>('POST', `/api/projects/${id}/open`);
   const activity = await api<Activity[]>('GET', `/api/activity?project=${id}`);
   set({project: p, currentId: id, activity, selection: null, time: 0, cursors: {}, job: null});
+}
+
+export async function loadCaps() {
+  try {
+    set({caps: await api<Caps>('GET', '/api/capabilities')});
+  } catch {
+    /* server not ready */
+  }
+}
+
+/** Show one line in the toast (used for "unavailable: why / how to enable"). */
+export function toast(msg: string, ms = 7000) {
+  set({error: msg});
+  setTimeout(() => get().error === msg && set({error: null}), ms);
+}
+
+/** Motion-graphics overlays that only the optional Remotion renderer draws (same list as server/ffrender.ts). */
+export const MOTION_GRAPHICS = ['kinetic', 'shape', 'counter', 'lottie', 'subscribe', 'stat', 'comment', 'post', 'icons', 'network', 'growth'];
+/** One line: why a Remotion feature is unavailable and how to enable it; null when Remotion is available. */
+export function remotionMissing(what = 'This'): string | null {
+  const c = get().caps;
+  if (!c || c.remotion.available) return null;
+  return `${what} needs the optional Remotion renderer. ${c.remotion.reason}. To enable it: ${c.remotion.enable}.`;
 }
 
 export async function loadLibrary() {

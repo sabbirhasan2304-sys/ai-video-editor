@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "AI-agent-driven video editor (ffmpeg + Remotion) that Claude or any MCP client can control",
+  "description": "AI-agent-driven video editor that Claude or any MCP client can control. Renders with ffmpeg; Remotion is an optional extra.",
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "doctor": "node scripts/setup.mjs --check",
@@ -13,10 +13,13 @@
     "web": "vite",
     "build": "vite build",
     "mcp": "tsx mcp/index.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/typecheck.mjs",
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "smoke": "tsx scripts/mcp-smoke.ts",
-    "feature-test": "tsx scripts/feature-test.ts"
+    "feature-test": "tsx scripts/feature-test.ts",
+    "remotion:install": "node scripts/remotion.mjs install",
+    "remotion:remove": "node scripts/remotion.mjs remove",
+    "remotion:status": "node scripts/remotion.mjs status"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -40,17 +43,11 @@
     "@fontsource/poppins": "^5.3.0",
     "@fontsource/tiro-bangla": "^5.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@remotion/bundler": "^4.0.543",
-    "@remotion/lottie": "^4.0.543",
-    "@remotion/media-utils": "^4.0.543",
-    "@remotion/player": "^4.0.543",
-    "@remotion/renderer": "^4.0.543",
     "express": "^5.3.0",
     "lucide-react": "0.460.0",
     "nanoid": "^6.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "remotion": "^4.0.543",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },

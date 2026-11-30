@@ -229,7 +229,7 @@ export function mountNotes(
   }));
   app.use('/notes-img', (req, res, next) => {
     const f = path.join(imgDir, path.basename(req.path));
-    if (fs.existsSync(f)) res.sendFile(f);
+    if (fs.existsSync(f)) res.sendFile(f, {dotfiles: 'allow'});
     else next();
   });
   writeInbox();

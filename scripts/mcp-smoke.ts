@@ -14,6 +14,7 @@ const call = async (name: string, args: Record<string, unknown>) => {
   console.log(`${name}${r.isError ? ' ERROR' : ''}:`, parts.join(' | '));
   return r;
 };
+await call('capabilities', {});
 await call('studio_overview', {});
 const sheet = await call('view_sheet', {count: 8, agent: 'qa'});
 await Promise.all([
@@ -23,6 +24,8 @@ await Promise.all([
   call('announce', {agent: 'subs', text: 'checking caption spelling', time: 1, lane: 'caption'}),
 ]);
 const frame = await call('view_frame', {time: 9, agent: 'qa'});
+await call('import_srt', {srt: '1\n00:00:01,000 --> 00:00:02,000\nsmoke test caption\n'});
+await call('transcribe', {}); // without a Whisper engine: a one-line error that points at import_srt
 await call('create_clip', {start: 2, end: 9, name: 'Test reel'});
 const fs = await import('node:fs');
 const out = outDir();

@@ -1,10 +1,9 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Player, type PlayerRef} from '@remotion/player';
-import {StudioComposition} from '../remotion/Composition';
-import {durationInFrames, projectDuration, fmt, agentColor, layoutSegments, timelineToSource, placedCaptions} from '../shared/timeline';
+import React, {Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import {projectDuration, fmt, agentColor, layoutSegments, timelineToSource, placedCaptions} from '../shared/timeline';
 import {PRESETS} from '../shared/presets';
-import {api, get, loadLibrary, op, openProject, redo, set, undo, useStore} from './store';
+import {api, get, loadLibrary, op, openProject, redo, remotionMissing, set, toast, undo, useStore} from './store';
 import {seek, setPlayer, step, togglePlay} from './player';
+import {NativePreview} from './NativePreview';
 import {Timeline} from './Timeline';
 import {Inspector} from './Inspector';
 import {MediaPool} from './MediaPool';
@@ -17,6 +16,10 @@ import {ScopesDock} from './ScopesDock';
 import {AgentCursors} from './Cursors';
 import {StoryboardPane, WorkspaceSwitch} from './StoryboardPane';
 import {NotesLayer, NotesButton, ChangeFeed, TourBar, useNotesSync} from './ReviewNotes';
+// The frame-exact Remotion player exists only in builds made while the optional Remotion renderer was installed
+// (vite.config.ts); otherwise the editor uses its built-in preview.
+const RemotionPreview = __REMOTION_PREVIEW__ ? React.lazy(() => import('virtual:remotion-preview')) : null;
+
 import {Diamond, Undo2, Redo2, Scissors, Captions, Clapperboard, Download, Radar, SkipBack, StepBack, StepForward, Play, Pause, Loader2, MoreHorizontal, Image as ImageIcon, ListOrdered, FileText, Star, Layers, ShieldCheck, ShieldAlert, X, Columns2} from 'lucide-react';
 
 export function App() {
@@ -67,7 +70,9 @@ function TopBar() {
   const cursors = useStore((s) => s.cursors);
   const library = useStore((s) => s.library);
   const [busy, setBusy] = useState('');
-  const [engine, setEngine] = useState<'auto' | 'fast' | 'remotion'>('auto');
+  const [engine, setEngine] = useState<'auto' | 'ffmpeg' | 'remotion'>('auto');
+  const caps = useStore((s) => s.caps);
+  const asr = caps?.whisper;
   const follow = useStore((s) => s.follow);
   const live = Object.values(cursors).filter((c) => Date.now() - c.ts < 60000);
   const run = async (label: string, fn: () => Promise<unknown>) => {
@@ -132,9 +137,17 @@ function TopBar() {
       })}>
         {busy === 'silence' ? <><Loader2 size={14} className="spin" /> Cutting…</> : <><Scissors size={14} /><span className="lbl">Remove silences</span></>}
       </button>
-      <button disabled={!!busy} onClick={() => run('transcribe', () => api('POST', '/api/transcribe', {agent: 'you', project: project.id, language: 'auto'}))}>
-        {busy === 'transcribe' ? <><Loader2 size={14} className="spin" /> Transcribing…</> : <><Captions size={14} /><span className="lbl">Auto captions</span></>}
-      </button>
+      {asr && !asr.available ? (
+        // no transcription backend: the button explains in one line why and how to enable it, and SRT import is offered
+        <button className="unavailable" title={`Automatic captions are unavailable: ${asr.reason}. To enable them: ${asr.enable}.`} onClick={() => toast(`Automatic captions are unavailable: ${asr.reason}. Import an SRT file instead, or to enable them: ${asr.enable}.`)}>
+          <Captions size={14} /><span className="lbl">Auto captions</span>
+        </button>
+      ) : (
+        <button disabled={!!busy} onClick={() => run('transcribe', () => api('POST', '/api/transcribe', {agent: 'you', project: project.id, language: 'auto'}))}>
+          {busy === 'transcribe' ? <><Loader2 size={14} className="spin" /> Transcribing…</> : <><Captions size={14} /><span className="lbl">Auto captions</span></>}
+        </button>
+      )}
+      <SrtImportButton />
       <ClipButton />
       <div className="grow" />
       <div className="agents" title="Agents active in the last minute">
@@ -151,7 +164,10 @@ function TopBar() {
           <span>{job.stage} {Math.round(job.progress * 100)}%</span>
         </div>
       ) : job?.status === 'done' && job.url ? (
-        <a className="btn ok" href={job.url} target="_blank" rel="noreferrer"><Download size={14} /> Download</a>
+        <>
+          <a className="btn ok" href={job.url} target="_blank" rel="noreferrer"><Download size={14} /> Download</a>
+          {!!job.omitted?.length && <span className="warn-chip" title={`Left out of this export: ${job.omitted.join('; ')}`}>{job.omitted.length} left out</span>}
+        </>
       ) : job?.status === 'error' ? (
         <span className="err" title={job.error}>Export failed</span>
       ) : null}
@@ -165,6 +181,32 @@ function TopBar() {
         <Download size={14} /> Export
       </button>
     </div>
+  );
+}
+
+/** Import captions from an .srt file: works without any transcription engine. */
+function SrtImportButton() {
+  const project = useStore((s) => s.project)!;
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button title="Import captions from an .srt file (no speech-to-text needed)" onClick={() => input.current?.click()}>
+        <FileText size={14} /><span className="lbl">Import SRT</span>
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".srt,text/plain"
+        style={{display: 'none'}}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          const r = await api<{captions: number}>('POST', '/api/captions/srt', {srt: await f.text(), project: project.id, agent: 'you'});
+          toast(`Imported ${r.captions} captions from ${f.name}`, 4000);
+        }}
+      />
+    </>
   );
 }
 
@@ -196,26 +238,13 @@ function Preview() {
   const time = useStore((s) => s.time);
   const cursors = useStore((s) => s.cursors);
   const view = useStore((s) => s.view);
-  const ref = useRef<PlayerRef>(null);
-  const inputProps = useMemo(() => ({project, mediaBase: '/preview'}), [project]);
-  const dur = durationInFrames(project);
-
-  useEffect(() => {
-    const p = ref.current;
-    setPlayer(p);
-    if (!p) return;
-    const onFrame = (e: {detail: {frame: number}}) => set({time: e.detail.frame / project.fps});
-    const onPlay = () => set({playing: true});
-    const onPause = () => set({playing: false});
-    p.addEventListener('frameupdate', onFrame);
-    p.addEventListener('play', onPlay);
-    p.addEventListener('pause', onPause);
-    return () => {
-      p.removeEventListener('frameupdate', onFrame);
-      p.removeEventListener('play', onPlay);
-      p.removeEventListener('pause', onPause);
-    };
-  }, [project.fps]);
+  const caps = useStore((s) => s.caps);
+  const [mode, setMode] = useState<'remotion' | 'native'>(() => (localStorage.getItem('studio.preview') === 'native' ? 'native' : 'remotion'));
+  const canRemotion = !!RemotionPreview && !!caps?.remotion.available;
+  const useRemotion = canRemotion && mode === 'remotion';
+  const register = useCallback((p: Parameters<typeof setPlayer>[0]) => setPlayer(p), []);
+  const onTime = useCallback((t: number) => set({time: t}), []);
+  const onPlaying = useCallback((playing: boolean) => set({playing}), []);
 
   const hit = timelineToSource(project, time);
   const asset = hit ? project.assets.find((a) => a.id === hit.segment.assetId) : undefined;
@@ -227,6 +256,18 @@ function Preview() {
         <button className={view === 'source' ? 'on' : ''} onClick={() => set({view: 'source'})}>SOURCE</button>
         <button className={view === 'dual' ? 'on' : ''} onClick={() => set({view: 'dual'})} title="Source and program side by side"><Columns2 size={12} /> DUAL</button>
         <NotesButton />
+        {canRemotion && (
+          <button
+            title="Preview engine: built-in (fast, close) or Remotion (frame-exact, draws motion graphics)"
+            onClick={() => {
+              const m = mode === 'remotion' ? 'native' : 'remotion';
+              localStorage.setItem('studio.preview', m);
+              setMode(m);
+            }}
+          >
+            {useRemotion ? 'REMOTION' : 'BUILT-IN'}
+          </button>
+        )}
         <span className="muted">
           {project.width}×{project.height} · {project.fps}fps
         </span>
@@ -236,20 +277,13 @@ function Preview() {
       <div className={`monitors ${view}`}>
       {(view === 'source' || view === 'dual') && <SourceMonitor />}
       <div className="stage" style={{display: view === 'source' ? 'none' : undefined}}>
-        <Player
-          ref={ref}
-          component={StudioComposition}
-          inputProps={inputProps}
-          durationInFrames={dur}
-          compositionWidth={project.width}
-          compositionHeight={project.height}
-          fps={project.fps}
-          style={{width: '100%', height: '100%'}}
-          acknowledgeRemotionLicense
-          clickToPlay={false}
-          spaceKeyToPlayOrPause={false}
-          numberOfSharedAudioTags={8}
-        />
+        {useRemotion && RemotionPreview ? (
+          <Suspense fallback={<div className="boot">Loading the Remotion preview…</div>}>
+            <RemotionPreview project={project} register={register} onTime={onTime} onPlaying={onPlaying} />
+          </Suspense>
+        ) : (
+          <NativePreview project={project} register={register} />
+        )}
         <PreviewHandles />
         <MonitorBadge />
         <NotesLayer />
@@ -484,7 +518,7 @@ function ExportMenu() {
             const title = prompt('Thumbnail title (leave empty for none)', project.name) ?? '';
             const r = await api('POST', '/api/thumbnail', {project: project.id, time, title, agent: 'you'});
             window.open(r.url, '_blank');
-            return `Thumbnail saved: ${r.file}`;
+            return `Thumbnail saved: ${r.file}${r.note ? ` (${r.note})` : ''}`;
           })}><ImageIcon size={14} /> Thumbnail from this frame</button>
           <button onClick={() => run(async () => {
             const t = await (await fetch(`/api/chapters?project=${project.id}`)).text();
@@ -524,21 +558,38 @@ function ExportMenu() {
   );
 }
 
-/** Export engine: fast ffmpeg path for lecture-style edits, Remotion for everything. */
-function EngineSelect({value, onChange}: {value: 'auto' | 'fast' | 'remotion'; onChange: (v: 'auto' | 'fast' | 'remotion') => void}) {
+/** Export engine: ffmpeg (needs nothing else) or the optional Remotion renderer. */
+function EngineSelect({value, onChange}: {value: 'auto' | 'ffmpeg' | 'remotion'; onChange: (v: 'auto' | 'ffmpeg' | 'remotion') => void}) {
   const project = useStore((s) => s.project)!;
-  const [info, setInfo] = useState<{fast: boolean; blockers: string[]} | null>(null);
+  const [info, setInfo] = useState<{auto: 'ffmpeg' | 'remotion'; ffmpeg: {omitted: string[]; approximated: string[]; captions: string}; remotion: {available: boolean; reason: string; enable: string}} | null>(null);
   useEffect(() => {
     const h = setTimeout(() => api('GET', `/api/export/engine?project=${project.id}`).then(setInfo).catch(() => undefined), 400);
     return () => clearTimeout(h);
   }, [project]);
-  const tip = info ? (info.fast ? 'Fast ffmpeg engine available for this edit (much faster for long lectures).' : `Fast engine not possible: ${info.blockers.join('; ')}`) : '';
+  const plan = info?.ffmpeg;
+  const lines = plan ? [...plan.omitted.map((x) => `left out: ${x}`), ...plan.approximated.map((x) => `simplified: ${x}`)] : [];
+  const tip = info ? [`ffmpeg renderer: ${lines.length ? lines.join('\n') : 'renders everything in this edit'}`, info.remotion.available ? 'Remotion renderer: installed' : `Remotion renderer: ${info.remotion.reason}. To enable it: ${info.remotion.enable}.`].join('\n') : '';
+  const remotionOff = info ? !info.remotion.available : false;
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value as never)} title={tip} className={info?.fast ? 'fast-ok' : ''}>
-      <option value="auto">auto ({info?.fast ? 'fast' : 'full'})</option>
-      <option value="fast" disabled={info ? !info.fast : false}>fast (ffmpeg)</option>
-      <option value="remotion">full (Remotion)</option>
-    </select>
+    <>
+      {value !== 'remotion' && info?.auto === 'ffmpeg' && !!plan?.omitted.length && (
+        <span className="warn-chip" title={tip}>{plan.omitted.length} will be left out</span>
+      )}
+      <select
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value as 'auto' | 'ffmpeg' | 'remotion';
+          if (v === 'remotion' && remotionOff) return toast(remotionMissing('The "full (Remotion)" export engine') ?? '');
+          onChange(v);
+        }}
+        title={tip}
+        className={lines.length === 0 ? 'fast-ok' : ''}
+      >
+        <option value="auto">auto ({info?.auto ?? 'ffmpeg'})</option>
+        <option value="ffmpeg">ffmpeg</option>
+        <option value="remotion">{remotionOff ? 'Remotion (not installed)' : 'full (Remotion)'}</option>
+      </select>
+    </>
   );
 }
 

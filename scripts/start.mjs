@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {config, ensureDataDirs, ROOT} from '../server/config.mjs';
 import {checkPrereqs, report} from '../server/prereqs.mjs';
+import {remotionStatus} from '../server/optional.mjs';
 
 const checks = checkPrereqs(config);
 if (!checks.every((c) => c.ok || !c.required)) {
@@ -44,12 +45,20 @@ function newest(p) {
   const st = fs.statSync(p);
   if (!st.isDirectory()) return st.mtimeMs;
   let m = 0;
-  for (const e of fs.readdirSync(p)) m = Math.max(m, newest(path.join(p, e)));
+  for (const e of fs.readdirSync(p)) if (e !== 'node_modules') m = Math.max(m, newest(path.join(p, e)));
   return m;
 }
 const built = path.join(ROOT, 'dist', 'index.html');
 const sources = Math.max(...['web', 'shared', 'remotion', 'vite.config.ts', 'package-lock.json'].map((p) => newest(path.join(ROOT, p))));
-if (!fs.existsSync(built) || fs.statSync(built).mtimeMs < sources || process.argv.includes('--build')) {
+// the build includes the Remotion preview only if Remotion was installed at build time: rebuild when that changed
+let builtWithRemotion = false;
+try {
+  builtWithRemotion = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'build-info.json'), 'utf8')).remotionPreview === true;
+} catch {
+  /* older or missing build */
+}
+const remotionChanged = builtWithRemotion !== remotionStatus(config).installed;
+if (!fs.existsSync(built) || fs.statSync(built).mtimeMs < sources || remotionChanged || process.argv.includes('--build')) {
   step('Building the editor UI (vite build)', process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build']);
 }
 

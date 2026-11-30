@@ -22,12 +22,16 @@
   },
   "include": [
     "shared",
-    "remotion",
     "server",
     "mcp",
     "web",
     "scripts",
     "tests",
     "vite.config.ts"
+  ],
+  "exclude": [
+    "remotion",
+    "node_modules",
+    "**/node_modules"
   ]
 }

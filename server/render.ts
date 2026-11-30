@@ -1,16 +1,50 @@
-// Server-side rendering with Remotion: full exports and single "what the viewer sees" stills.
+// The OPTIONAL Remotion renderer: full exports, exact stills and transparent motion-graphics clips.
+//
+// Remotion is not a normal dependency. It lives in remotion/node_modules and is installed only by
+// `npm run remotion:install` (Remotion is not MIT-licensed). This file never imports it at the top level, so the
+// server starts, edits, previews and exports (with the ffmpeg renderer in ffrender.ts) when it is absent.
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import {bundle} from '@remotion/bundler';
-import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+import {createRequire} from 'node:module';
 import type {Project} from '../shared/types';
 import {run, FFMPEG} from './media';
 import {config, ROOT as root} from './config.mjs';
-let bundlePromise: Promise<string> | null = null;
+import {remotionStatus} from './optional.mjs';
 
+/** Thrown when a feature needs Remotion and it is not installed / switched off. The message is one plain line. */
+export class RemotionUnavailable extends Error {
+  status = 409;
+}
+
+/** One line: why it does not work, and how to enable it. */
+export function needsRemotion(what: string): string {
+  const s = remotionStatus(config);
+  return `${what} needs the optional Remotion renderer. ${s.reason}. To enable it: ${s.enable}.`;
+}
+
+export const remotionAvailable = () => remotionStatus(config).available;
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- the Remotion packages are optional, so their types are too */
+interface RemotionModules {
+  bundler: any;
+  renderer: any;
+}
+let mods: RemotionModules | null = null;
+/** Load @remotion/bundler and @remotion/renderer from remotion/node_modules, or throw RemotionUnavailable. */
+export function loadRemotion(what = 'This'): RemotionModules {
+  if (!remotionAvailable()) throw new RemotionUnavailable(needsRemotion(what));
+  if (!mods) {
+    const req = createRequire(path.join(root, 'remotion', 'package.json'));
+    mods = {bundler: req('@remotion/bundler'), renderer: req('@remotion/renderer')};
+  }
+  return mods;
+}
+
+let bundlePromise: Promise<string> | null = null;
 export function getBundle(): Promise<string> {
+  const {bundler} = loadRemotion('Rendering with Remotion');
   if (!bundlePromise) {
-    bundlePromise = bundle({entryPoint: path.join(root, 'remotion', 'index.ts'), outDir: config.bundleDir, onProgress: () => undefined}).catch((e) => {
+    bundlePromise = (bundler.bundle({entryPoint: path.join(root, 'remotion', 'index.ts'), outDir: config.bundleDir, onProgress: () => undefined}) as Promise<string>).catch((e: unknown) => {
       bundlePromise = null;
       throw e;
     });
@@ -18,23 +52,24 @@ export function getBundle(): Promise<string> {
   return bundlePromise;
 }
 
-const browserExecutable = process.env.REMOTION_BROWSER || null;
+export const browserExecutable = process.env.REMOTION_BROWSER || null;
 const concurrency = process.env.RENDER_CONCURRENCY ? Number(process.env.RENDER_CONCURRENCY) : null;
 // WebGL is needed for LUTs. 'angle' works on macOS; headless Linux needs 'swangle'.
-const chromiumOptions = {gl: (process.env.RENDER_GL ?? (process.platform === 'linux' ? 'swangle' : 'angle')) as 'angle' | 'swangle'};
+export const chromiumOptions = {gl: (process.env.RENDER_GL ?? (process.platform === 'linux' ? 'swangle' : 'angle')) as 'angle' | 'swangle'};
 
 async function comp(project: Project, mediaBase: string) {
+  const {renderer} = loadRemotion('Rendering with Remotion');
   const serveUrl = await getBundle();
   const inputProps = {project, mediaBase};
-  const composition = await selectComposition({serveUrl, id: 'Studio', inputProps, browserExecutable, chromiumOptions});
-  return {serveUrl, inputProps, composition};
+  const composition = await renderer.selectComposition({serveUrl, id: 'Studio', inputProps, browserExecutable, chromiumOptions});
+  return {renderer, serveUrl, inputProps, composition};
 }
 
-/** Render the frame at `time` exactly as it will look in the export (grade, zoom, captions, overlays). */
-export async function still(project: Project, mediaBase: string, time: number, scale = 0.5): Promise<Buffer> {
-  const {serveUrl, inputProps, composition} = await comp(project, mediaBase);
+/** Render the frame at `time` exactly as it will look in a Remotion export. */
+export async function remotionStill(project: Project, mediaBase: string, time: number, scale = 0.5): Promise<Buffer> {
+  const {renderer, serveUrl, inputProps, composition} = await comp(project, mediaBase);
   const frame = Math.min(composition.durationInFrames - 1, Math.max(0, Math.round(time * project.fps)));
-  const res = await renderStill({serveUrl, composition, inputProps, frame, imageFormat: 'jpeg', jpegQuality: 88, scale, output: null, browserExecutable, chromiumOptions});
+  const res = await renderer.renderStill({serveUrl, composition, inputProps, frame, imageFormat: 'jpeg', jpegQuality: 88, scale, output: null, browserExecutable, chromiumOptions});
   return res.buffer as Buffer;
 }
 
@@ -47,8 +82,8 @@ export interface ExportOptions {
   scale?: number;
 }
 
-export async function exportVideo(project: Project, mediaBase: string, opts: ExportOptions, onProgress: (p: number, stage: string) => void): Promise<string> {
-  const {serveUrl, inputProps, composition} = await comp(project, mediaBase);
+export async function remotionExport(project: Project, mediaBase: string, opts: ExportOptions, onProgress: (p: number, stage: string) => void): Promise<string> {
+  const {renderer, serveUrl, inputProps, composition} = await comp(project, mediaBase);
   const fps = project.fps;
   const frameRange: [number, number] | null =
     opts.start !== undefined || opts.end !== undefined
@@ -56,7 +91,7 @@ export async function exportVideo(project: Project, mediaBase: string, opts: Exp
       : null;
   await fs.mkdir(path.dirname(opts.output), {recursive: true});
   const raw = opts.normalizeAudio ? opts.output.replace(/\.mp4$/, '.raw.mp4') : opts.output;
-  await renderMedia({
+  await renderer.renderMedia({
     serveUrl,
     composition,
     inputProps,
@@ -68,7 +103,7 @@ export async function exportVideo(project: Project, mediaBase: string, opts: Exp
     browserExecutable,
     chromiumOptions,
     concurrency,
-    onProgress: ({progress}) => onProgress(progress * (opts.normalizeAudio ? 0.9 : 1), 'rendering'),
+    onProgress: ({progress}: {progress: number}) => onProgress(progress * (opts.normalizeAudio ? 0.9 : 1), 'rendering (Remotion)'),
   });
   if (opts.normalizeAudio) {
     onProgress(0.92, 'normalizing audio');
@@ -87,4 +122,40 @@ export async function exportVideo(project: Project, mediaBase: string, opts: Exp
   }
   onProgress(1, 'done');
   return opts.output;
+}
+
+/**
+ * Render only the motion graphics, on transparent ProRes 4444, for the timeline window [from, to).
+ * Returns clips with times relative to `from`. Used by the ffmpeg renderer when Remotion is available.
+ */
+export async function remotionGraphicsClips(p: Project, mediaBase: string, dir: string, items: {a: number; b: number}[], from: number, to: number, onProgress: (k: number) => void) {
+  const groups: {a: number; b: number}[] = [];
+  for (const it of [...items].sort((x, y) => x.a - y.a)) {
+    const a = Math.max(it.a, from);
+    const b = Math.min(it.b, to);
+    if (b <= a) continue;
+    const last = groups[groups.length - 1];
+    if (last && a <= last.b + 0.5) last.b = Math.max(last.b, b);
+    else groups.push({a, b});
+  }
+  if (!groups.length) return [];
+  const {renderer} = loadRemotion('Motion graphics');
+  const serveUrl = await getBundle();
+  const inputProps = {project: p, mediaBase, layer: 'overlays'};
+  const browser = await renderer.openBrowser('chrome', {browserExecutable, chromiumOptions});
+  const out: {file: string; start: number; end: number}[] = [];
+  try {
+    const composition = await renderer.selectComposition({serveUrl, id: 'Studio', inputProps, puppeteerInstance: browser});
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      const fa = Math.max(0, Math.floor(g.a * p.fps));
+      const fb = Math.min(composition.durationInFrames - 1, Math.max(fa, Math.ceil(g.b * p.fps) - 1));
+      const file = path.join(dir, `gfx${i}.mov`);
+      await renderer.renderMedia({serveUrl, composition, inputProps, codec: 'prores', proResProfile: '4444', imageFormat: 'png', pixelFormat: 'yuva444p10le', muted: true, frameRange: [fa, fb], outputLocation: file, puppeteerInstance: browser, onProgress: ({progress}: {progress: number}) => onProgress((i + progress) / groups.length)});
+      out.push({file, start: fa / p.fps - from, end: (fb + 1) / p.fps - from});
+    }
+  } finally {
+    await browser.close({silent: true});
+  }
+  return out;
 }

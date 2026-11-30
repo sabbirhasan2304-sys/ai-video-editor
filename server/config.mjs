@@ -98,7 +98,11 @@ export function resolveConfig(env = process.env, opts = {}) {
     whisperModel: env.WHISPER_MODEL || 'large-v3',
     whisperCli: env.WHISPER_CLI || 'whisper-cli',
     whisperCppModel: abs(env.WHISPER_CPP_MODEL || path.join(dataDir, 'models', 'ggml-large-v3-turbo.bin')),
-    /** video encoder for the fast export and for editing proxies */
+    /** optional custom transcription script (see server/transcribe.py); empty = none */
+    asrScript: env.STUDIO_ASR_SCRIPT ? abs(env.STUDIO_ASR_SCRIPT) : '',
+    /** STUDIO_REMOTION=off: behave as if the optional Remotion renderer were not installed */
+    remotionDisabled: ['0', 'off', 'false', 'no'].includes(String(env.STUDIO_REMOTION ?? '').toLowerCase()),
+    /** video encoder for the ffmpeg renderer and for editing proxies */
     videoEncoder: env.FAST_ENCODER || (platform === 'darwin' ? 'h264_videotoolbox' : 'libx264'),
     /** optional external Remotion storyboard project (folder with src/index.ts); empty = feature off */
     storyboardDir: env.STORYBOARD_DIR ? abs(env.STORYBOARD_DIR) : '',

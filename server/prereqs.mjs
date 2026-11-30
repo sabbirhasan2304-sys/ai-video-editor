@@ -3,6 +3,7 @@
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {remotionStatus, REMOTION_ENABLE} from './optional.mjs';
 
 /** Lowest Node.js version every dependency accepts (vite 7, concurrently 10). */
 export const MIN_NODE = '22.12.0';
@@ -86,22 +87,17 @@ export function checkPrereqs(cfg, opts = {}) {
     });
     const filters = tryRun(cfg.ffmpeg, ['-hide_banner', '-filters'])?.out ?? '';
     const hasAss = /\sass\s/.test(filters);
-    checks.push({name: 'ffmpeg libass (captions in the fast export)', ok: hasAss, required: false, detail: hasAss ? 'available' : 'missing - exports with captions fall back to the slower Remotion engine', fix: hasAss ? undefined : 'install an ffmpeg build with libass (most full builds include it)'});
+    checks.push({name: 'ffmpeg libass (burned-in captions and text titles)', ok: hasAss, required: false, detail: hasAss ? 'available' : 'missing - ffmpeg exports carry captions as a subtitle track (not burned in) and leave out text titles', fix: hasAss ? undefined : 'install an ffmpeg build with libass (most full builds include it)'});
     const hasDrawtext = /\sdrawtext\s/.test(filters);
     checks.push({name: 'ffmpeg drawtext (timestamps on contact sheets)', ok: hasDrawtext, required: false, detail: hasDrawtext ? 'available' : 'missing - contact sheets for agents are made without timestamp labels', fix: hasDrawtext ? undefined : 'install an ffmpeg build with freetype (most full builds include it)'});
   }
 
+  const rem = remotionStatus(cfg);
+  checks.push({name: 'Remotion renderer (optional)', ok: rem.available, required: false, detail: rem.available ? `installed (${rem.version})` : `${rem.reason} - the ffmpeg renderer is used; motion-graphics templates are unavailable`, fix: rem.available ? undefined : rem.installed ? undefined : REMOTION_ENABLE});
+
   if (opts.python !== false) {
-    const py = tryRun(cfg.python, ['--version']);
-    const pyOk = !!py && py.code === 0;
-    checks.push({name: 'Python (optional, for Whisper captions)', ok: pyOk, required: false, detail: pyOk ? `${py.out.trim()} (${cfg.python})` : `"${cfg.python}" not found - automatic captions are off; SRT import still works`, fix: pyOk ? undefined : `${hint('python', platform)}  - or set PYTHON=/path/to/python`});
-    let engines = /** @type {string[]} */ ([]);
-    if (pyOk) {
-      const probe = tryRun(cfg.python, ['-c', 'import importlib.util as u;print(",".join(m for m in ("mlx_whisper","faster_whisper","whisper") if u.find_spec(m)))']);
-      engines = (probe?.out ?? '').trim().split(',').filter((x) => /^[a-z_]+$/.test(x));
-    }
-    const cli = tryRun(cfg.whisperCli, ['--help']);
-    if (cli && fs.existsSync(cfg.whisperCppModel)) engines.push(`whisper.cpp (${path.basename(cfg.whisperCppModel)})`);
+    const {python: pyOk, pythonVersion, engines} = detectWhisper(cfg);
+    checks.push({name: 'Python (optional, for Whisper captions)', ok: pyOk, required: false, detail: pyOk ? `${pythonVersion} (${cfg.python})` : `"${cfg.python}" not found - automatic captions are off; SRT import still works`, fix: pyOk ? undefined : `${hint('python', platform)}  - or set PYTHON=/path/to/python`});
     checks.push({
       name: 'Whisper engine (optional)',
       ok: engines.length > 0,
@@ -111,6 +107,27 @@ export function checkPrereqs(cfg, opts = {}) {
     });
   }
   return checks;
+}
+
+/**
+ * Which transcription backends can run. Every backend is started through server/transcribe.py, so none works without
+ * Python. Never throws; takes a few hundred milliseconds (it starts Python once).
+ * @param {import('./config.mjs').StudioConfig} cfg
+ * @returns {{python: boolean, pythonVersion: string, engines: string[]}}
+ */
+export function detectWhisper(cfg) {
+  const py = tryRun(cfg.python, ['--version']);
+  const pyOk = !!py && py.code === 0;
+  /** @type {string[]} */
+  let engines = [];
+  if (pyOk) {
+    const probe = tryRun(cfg.python, ['-c', 'import importlib.util as u;print(",".join(m for m in ("mlx_whisper","faster_whisper","whisper") if u.find_spec(m)))']);
+    engines = (probe?.out ?? '').trim().split(',').filter((x) => /^[a-z_]+$/.test(x));
+    const cli = tryRun(cfg.whisperCli, ['--help']);
+    if (cli && fs.existsSync(cfg.whisperCppModel)) engines.push(`whisper.cpp (${path.basename(cfg.whisperCppModel)})`);
+    if (cfg.asrScript && fs.existsSync(cfg.asrScript)) engines.push(`custom script (${path.basename(cfg.asrScript)})`);
+  }
+  return {python: pyOk, pythonVersion: pyOk ? py.out.trim() : '', engines};
 }
 
 /**
