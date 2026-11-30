@@ -69,21 +69,25 @@ function sample(): Project {
   return p;
 }
 
-test('ffmpeg plan without Remotion and without libass: lists what is left out and what is simplified', () => {
-  const plan = planFfmpeg(sample(), {remotion: false, libass: false});
-  assert.equal(plan.graphics, 'ffmpeg');
-  assert.equal(plan.captions, 'subtitle track');
-  assert.ok(plan.omitted.some((x) => x.includes('kinetic') && x.includes('Remotion')));
-  assert.ok(plan.omitted.some((x) => x.includes('title') && x.includes('libass')));
+test('ffmpeg plan without Remotion: graphics and captions by the built-in renderer, only Lottie left out', () => {
+  const p = sample();
+  p.overlays.push({id: 'l', type: 'lottie', start: 0, end: 1}, {id: 'h', type: 'shape', shape: 'highlight', start: 0, end: 1});
+  const plan = planFfmpeg(p, {remotion: false});
+  assert.equal(plan.graphics, 'builtin');
+  assert.equal(plan.captions, 'burned in');
+  assert.deepEqual(plan.omitted, ['1 Lottie animation: Lottie needs the optional Remotion renderer']);
   assert.ok(plan.approximated.some((x) => x.includes('wipe')));
+  assert.ok(plan.approximated.some((x) => x.includes('highlighter')));
 });
 
-test('ffmpeg plan with libass draws titles and burns captions; with Remotion nothing is left out', () => {
-  const a = planFfmpeg(sample(), {remotion: false, libass: true});
-  assert.equal(a.captions, 'burned in');
-  assert.ok(!a.omitted.some((x) => x.includes('title')));
-  assert.ok(a.omitted.some((x) => x.includes('kinetic')));
-  const b = planFfmpeg(sample(), {remotion: true, libass: true});
-  assert.deepEqual(b.omitted, []);
+test('ffmpeg plan with Remotion: Lottie is drawn; STUDIO_GRAPHICS=remotion hands all graphics to Remotion', () => {
+  const p = sample();
+  p.overlays.push({id: 'l', type: 'lottie', start: 0, end: 1});
+  const a = planFfmpeg(p, {remotion: true});
+  assert.deepEqual(a.omitted, []);
+  assert.equal(a.graphics, 'builtin');
+  const b = planFfmpeg(p, {remotion: true, graphics: 'remotion'});
   assert.equal(b.graphics, 'remotion');
+  const c = planFfmpeg(p, {remotion: false, graphics: 'remotion'});
+  assert.equal(c.graphics, 'builtin', 'asked for Remotion but it is not installed: the built-in renderer draws');
 });

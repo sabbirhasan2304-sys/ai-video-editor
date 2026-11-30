@@ -1,4 +1,5 @@
-// The OPTIONAL Remotion renderer: full exports, exact stills and transparent motion-graphics clips.
+// The OPTIONAL Remotion renderer: full exports, exact stills and transparent graphics clips (Lottie, or all graphics
+// with STUDIO_GRAPHICS=remotion).
 //
 // Remotion is not a normal dependency. It lives in remotion/node_modules and is installed only by
 // `npm run remotion:install` (Remotion is not MIT-licensed). This file never imports it at the top level, so the
@@ -125,7 +126,7 @@ export async function remotionExport(project: Project, mediaBase: string, opts: 
 }
 
 /**
- * Render only the motion graphics, on transparent ProRes 4444, for the timeline window [from, to).
+ * Render only the overlays of `p`, on transparent ProRes 4444, for the timeline window [from, to).
  * Returns clips with times relative to `from`. Used by the ffmpeg renderer when Remotion is available.
  */
 export async function remotionGraphicsClips(p: Project, mediaBase: string, dir: string, items: {a: number; b: number}[], from: number, to: number, onProgress: (k: number) => void) {

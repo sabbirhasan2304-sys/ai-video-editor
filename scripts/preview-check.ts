@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drives the editor UI in a headless Chromium-family browser (Chrome DevTools Protocol, no extra packages) and checks
-// the built-in preview: it loads, plays (time advances, the video element plays), pauses, and the editor shows the
-// optional components as unavailable. Screenshots go to ./.cache/preview-check.
+// the built-in preview: it loads, plays (time advances, the video element plays), pauses, draws graphics and captions
+// on its canvas, and the editor shows the optional components as unavailable. Screenshots go to ./.cache/preview-check.
 //   CHROME=/path/to/chrome npx tsx scripts/preview-check.ts [studioUrl]
 // Needs a running Studio server with a built UI (npm start) and a project with footage open.
 import {spawn} from 'node:child_process';
@@ -88,6 +88,13 @@ try {
   for (let i = 0; i < 6; i++) await send('Input.dispatchKeyEvent', {type: 'keyDown', code: 'ArrowRight', key: 'ArrowRight', modifiers: 8});
   await sleep(1500);
   await shot('3-after-seek.png');
+  if (!remotion) {
+    // graphics and captions are drawn on a canvas by shared/overlay (the same code as the export)
+    const inkNow = async () =>
+      js(`(() => { const c = document.querySelector('.native-preview canvas'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 3; k < d.length; k += 16) if (d[k] > 64) n++; return n; })()`);
+    const ink = await inkNow();
+    ok('built-in preview: the graphics canvas is there and has drawn graphics or captions', ink > 0, `${ink} sampled pixels`);
+  }
   ok('no uncaught errors in the page', errors.length === 0, errors.slice(0, 3).join(' | '));
   ws.close();
 } catch (e) {

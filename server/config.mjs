@@ -102,6 +102,11 @@ export function resolveConfig(env = process.env, opts = {}) {
     asrScript: env.STUDIO_ASR_SCRIPT ? abs(env.STUDIO_ASR_SCRIPT) : '',
     /** STUDIO_REMOTION=off: behave as if the optional Remotion renderer were not installed */
     remotionDisabled: ['0', 'off', 'false', 'no'].includes(String(env.STUDIO_REMOTION ?? '').toLowerCase()),
+    /**
+     * Who draws the graphics and captions of the ffmpeg export: 'builtin' (default, the canvas renderer in
+     * server/overlay, free for everyone) or 'remotion' (the optional Remotion renderer, when it is installed).
+     */
+    graphics: /** @type {'builtin' | 'remotion'} */ (String(env.STUDIO_GRAPHICS ?? '').toLowerCase() === 'remotion' ? 'remotion' : 'builtin'),
     /** video encoder for the ffmpeg renderer and for editing proxies */
     videoEncoder: env.FAST_ENCODER || (platform === 'darwin' ? 'h264_videotoolbox' : 'libx264'),
     /** optional external Remotion storyboard project (folder with src/index.ts); empty = feature off */

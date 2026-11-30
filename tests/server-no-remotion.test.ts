@@ -24,7 +24,7 @@ test('server without Remotion: start, edit, frame, export, clear "unavailable" a
   try {
     await waitReady(s);
     for (let i = 0; i < 100 && !s.output().out.includes('renderer:'); i++) await new Promise((r) => setTimeout(r, 100));
-    assert.match(s.output().out, /renderer: ffmpeg\./);
+    assert.match(s.output().out, /renderer: ffmpeg \+ built-in graphics\./);
     const caps = (await call('GET', '/api/capabilities')).body;
     assert.equal(caps.remotion.available, false);
     assert.match(caps.remotion.reason, /not installed|STUDIO_REMOTION=off/);
@@ -58,7 +58,7 @@ test('server without Remotion: start, edit, frame, export, clear "unavailable" a
       j = (await call('GET', `/api/jobs/${job.id}`)).body;
     }
     assert.equal(j.status, 'done', j.error);
-    assert.ok(j.omitted.some((x: string) => x.includes('shape')), 'the shape is listed as left out');
+    assert.deepEqual(j.omitted, [], 'nothing is left out: the shape and the captions are drawn by the built-in renderer');
     const dur = Number(JSON.parse(spawnSync(config.ffprobe, ['-v', 'error', '-show_format', '-of', 'json', out], {encoding: 'utf8'}).stdout).format.duration);
     assert.ok(Math.abs(dur - 4) < 0.2, `exported ${dur}s, expected 4s`);
   } finally {

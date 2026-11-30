@@ -157,11 +157,13 @@ No keys, tokens or e-mail addresses were found.
    - The README intro and feature table. They are still the old text, partly Bengali, and claims such as "29 tools" have not been checked.
    - The Storyboard pane UI text.
    - The agent and command prompts in `.claude/`, which assume Bengali lectures (for example, the subs agent defaults to `bn`).
-7. This Homebrew ffmpeg has no libass or drawtext. `npm run doctor` reports this, but O4's troubleshooting docs should mention it.
+7. This Homebrew ffmpeg has no libass or drawtext. `npm run doctor` reports this, but O4's troubleshooting docs should mention it. (Since O2 part 2, libass is no longer used at all; only the contact-sheet timestamps need drawtext.)
 
-## Phase O2: free for everyone - Remotion becomes optional
+## Phase O2, part 1: free for everyone - Remotion becomes optional
 
-Status: **done**. The open items are listed at the end of this section.
+Status: **done**, and partly superseded by part 2 below. Part 1 made Remotion optional but left the motion graphics
+out of exports without it, and burned captions and text titles in with libass. Part 2 replaces both with the built-in
+graphics renderer: read part 2 for the current state of graphics, captions, libass and the feature table.
 
 ### What changed
 
@@ -357,3 +359,296 @@ Against that server:
 3. **Some UI text is still in Bengali** (for example the comment and note buttons on the monitor, the Storyboard pane, and the default overlay texts). This is left for O4's English pass.
 4. **`dist/` built while Remotion was installed contains the Remotion preview chunk.** `npm start` rebuilds automatically when Remotion is installed or removed, but a plain `npm run build` follows whatever is installed at that moment. This is documented in `vite.config.ts`.
 5. **Cleanup.** The test media, renders, browser profile, libass ffmpeg and fresh copy made for this phase were deleted from `./.cache` afterwards. `.cache/private-terms.txt` was kept, as O1 requires.
+
+## Phase O2, part 2: our own graphics renderer replaces Remotion as the default
+
+Status: **done**. Open items are at the end of this section.
+
+Studio now draws every graphic and every caption style itself, in Node, on a canvas, and pipes the frames straight into
+ffmpeg. There is no browser, no React and no paid dependency in this path. The editor's built-in preview runs the same
+drawing code on a browser canvas, so the preview and the export show the same graphics. Remotion is now needed only for
+Lottie animations and a few exact looks. It sits behind a switch for people who already use it.
+
+### 1. Choosing the canvas library: the licence check
+
+I checked the licence of every candidate before installing it:
+
+| Candidate | Licence (npm metadata) | Notes |
+|---|---|---|
+| `@napi-rs/canvas` 1.2.1 | MIT. The platform packages (darwin-arm64, linux-x64-gnu, win32-x64-msvc) are also MIT. | Skia, with HarfBuzz text shaping. Prebuilt binaries for macOS, Linux (glibc and musl, x64 and arm64) and Windows (x64 and arm64). No system libraries needed. |
+| `skia-canvas` 4.0.1 | MIT | Also Skia. Not tried, because the first choice passed the Bengali test. |
+| `canvas` (node-canvas) 3.2.3 | MIT | Cairo + Pango. These often need system libraries (Pango and Cairo are LGPL), so it was not used. |
+
+**Chosen: `@napi-rs/canvas` 1.2.1**, pinned exactly in `dependencies`.
+
+I read the SBOM shipped in the binary package (`sbom.cdx.json`, 144 components) for what the `.node` binary bundles:
+
+- **Permissive (MIT / Apache-2.0 / BSD / ISC / Zlib / Unlicense):** HarfBuzz (MIT), expat (MIT), zlib, libwebp (BSD-3), libavif and libaom (BSD-2), and the Rust crates.
+- **Other permissive notices:**
+  - FreeType: FTL (BSD-style, asks for credit);
+  - ICU: ICU licence;
+  - libpng: libpng-2.0;
+  - libjpeg-turbo: BSD-3, IJG and Zlib.
+- **Weak copyleft: MPL-2.0.** Four Rust crates from the Servo project: `cssparser`, `cssparser-macros`, `selectors` and `dtoa-short`. MPL-2.0 is file-level copyleft. Redistributing the unmodified binary is allowed; the obligation is that the MPL source stays available, and it is on crates.io. **O3 must list this in THIRD-PARTY.md.**
+- **No licence listed in the SBOM:** `clap`, `clap_builder`, `clap_lex`, `anstyle`, `strsim`, `cxxbridge-cmd`, `skia-fontations`, and Skia itself. These are build tools and Skia, which is BSD-3. I did not check them further here; **O3 should.**
+- Nothing GPL or commercial is listed.
+
+**Other new pieces:**
+
+| Piece | Licence | Use |
+|---|---|---|
+| `harfbuzzjs` 1.6.4 | MIT | devDependency, used only by the shaping tests as the independent reference |
+| 21 icon outlines from Lucide | ISC | `lucide-react` was already a dependency. The outlines are copied into `shared/overlay/icons.ts` by `scripts/gen-icons.mjs`, with the ISC licence text included in the file. |
+
+**Fonts.** No new font files were added. The renderer uses the `@fontsource` WOFF files that were already a runtime dependency (SIL OFL).
+- Four `@expo-google-fonts` TTF packages were only there for libass and are no longer used, so they were removed: `anek-bangla`, `anton`, `baloo-da-2` and `bebas-neue`.
+- Two TTF packages stay as devDependencies, only for the independent shaping test: `hind-siliguri` and `noto-sans-bengali`.
+
+### 2. Bengali shaping, proved first
+
+Before I built anything else, I checked that the canvas library shapes Bengali correctly (`tests/lib/shaping.ts`, `tests/shaping.test.ts`, `scripts/bangla-shaping-check.ts`). The method:
+
+- **Five test strings:**
+  - conjuncts: ক্ষ জ্ঞ ন্ত্র স্ত্র ক্ত শ্চ
+  - reph, ra-phala and ya-phala: র্ক ক্র ক্য দ্ধ ঙ্গ
+  - vowel signs written before or around the letter: কি কী কে কৈ কো কৌ কৃ
+  - real words: বাংলা যুক্তাক্ষর পরীক্ষা
+  - Bengali digits: বিজ্ঞান ও প্রযুক্তি ২০২৬
+- **Three drawings of each string:**
+  1. the canvas draws it with `fillText`;
+  2. an independent reference, HarfBuzz (harfbuzzjs, WASM), shapes the same font file, and its glyph outlines are filled;
+  3. a negative control: every code point shaped on its own, which is what a library without shaping produces (visible hasant and dotted circles).
+- **The pass criteria:**
+  - HarfBuzz output has no dotted-circle glyph and no missing glyph;
+  - the ink overlap (IoU) between the canvas drawing and the reference is above 0.9;
+  - the canvas drawing is clearly further from the negative control;
+  - the canvas width is within 2 % of HarfBuzz.
+- Words are compared one at a time. With split font files, a space can come from the Latin file, as it does in browsers.
+
+**Result on the first run: it passed.** `@napi-rs/canvas` shapes Bengali correctly, so no other library was needed.
+- Final run: all **80 samples** pass. That is 16 faces × 5 strings: every Bengali face the renderer registers (all 9 Bengali families, 14 faces), plus the two independent TTF files.
+- The lowest IoU against HarfBuzz is 0.92. The negative control is at 0.18–0.46.
+- I also looked at the comparison sheets: the conjuncts, reph and vowel signs are drawn correctly, with no dotted circles.
+
+**A real bug found on the way: font weights.** `@napi-rs/canvas` does not choose between several weights registered under one family name: it always used the last one, so "400" text came out bold.
+- The fix: each weight is registered as its own family, for example `"Hind Siliguri 700"`, with its Bengali and Latin subsets merged.
+- `fontCss()` picks the face the way a browser does (CSS font matching), and emboldens synthetically only when the font has no bold face, as browsers do.
+- A test covers this.
+
+### 3. What was built
+
+**Shared drawing code: `shared/overlay/`.** This is plain canvas 2D code, used by the export and by the browser preview.
+- `graphics.ts`:
+  - title card, lower third, and text with fade / pop / slide / typewriter / word by word;
+  - kinetic typography;
+  - the seven self-drawing shapes: arrow, circle, underline, box, highlighter, tick, cross;
+  - counter (Bengali digits when the counter's text is Bengali), progress bar;
+  - subscribe button with a cursor click;
+  - picture-in-picture frame: rounded corners, border, shadow, rotation, pop or slide;
+  - the stat, comment and post cards, icon badges, network scene and growth chart (these use the Lucide outlines).
+- `captions.ts`: **all 19 caption styles.** The nine original ones are classic, karaoke, lime, stagger, kinetic, box, outline, neon and minimal. The ten newer ones are lectureBar, underline, gradient, shadow3d, reveal, bounce, duo, glass, tag and focus. Effects are applied per word, never per letter, so conjuncts stay whole.
+- `anim.ts`:
+  - the damped spring, written out analytically at frame / fps, plus the easings;
+  - enter/exit;
+  - typewriter by grapheme cluster: a Bengali letter never appears half-built (tested: it never ends on a hasant).
+- `text.ts`: wrapping, plus CSS-like text shadows, strokes and box shadows. Shadows follow the canvas transform, as CSS shadows do.
+- `fontcss.ts`: font matching, as described in section 2.
+- `frame.ts`: which overlays and captions are drawn, in what order, at a given time.
+
+**Server side: `server/overlay/`.**
+- `fonts.ts` registers the `@fontsource` files.
+- `OverlayLayer` draws the frames of a timeline window and returns them as raw RGBA.
+
+**`server/ffrender.ts`, the default export engine:**
+- It adds the layer as `-f rawvideo -pix_fmt rgba -i pipe:0`, and feeds it frame by frame with back-pressure.
+- It blends the layer only inside the intervals where something is drawn.
+- Video picture-in-picture: ffmpeg composites the moving picture (cover-scaled, with a rounded mask generated on the canvas, fading in and out), and the canvas draws its shadow and border.
+- B-roll is composited before video pictures, so a picture-in-picture stays above B-roll and below its own frame.
+
+**Left in ffmpeg, not reimplemented:** zoom, punch-in, Ken Burns, blur, grain, glow, RGB split, mirror, letterbox, transitions, speed and speed ramps, grade, LUTs, vignette, logo and the audio mix.
+
+**libass is no longer used.**
+- Captions and titles are burned in by the built-in renderer on every ffmpeg build.
+- An `.srt` file is still written beside each export that has captions.
+- The libass check was removed from `npm run doctor`. The `ass` / ASS-script code and the TTF font copying were removed.
+
+**Remotion behind a switch.**
+- Default (`STUDIO_GRAPHICS` unset, or `builtin`):
+  - the built-in renderer draws everything;
+  - if Remotion is installed and on, it is asked only for Lottie overlays, which it renders as transparent clips laid over the picture.
+- `STUDIO_GRAPHICS=remotion` with Remotion installed:
+  - Remotion draws the graphics, as before part 2;
+  - the built-in renderer draws only the captions.
+- `STUDIO_GRAPHICS=remotion` without Remotion: the built-in renderer is used, and the server says why at start-up.
+- `STUDIO_REMOTION=off`, the "full (Remotion)" engine and the Remotion preview player are unchanged.
+- **Lottie is Remotion-only**, and this is marked:
+  - in the feature table, the plan and the MCP instructions;
+  - in the preview, as a labelled box;
+  - in the editor's add button, which shows one line on why and how to enable it;
+  - in the export, which lists it as left out.
+
+**Whisper still falls back to SRT import** (from part 1). The server, the editor and the MCP tool behave as before, and this was verified again: see section 4.
+
+**Editor (`web/NativePreview.tsx`).**
+- The DOM text overlays, caption approximations and "needs Remotion" boxes were replaced by one `<canvas>`, drawn by `shared/overlay/frame.ts`.
+- The fonts are loaded with `document.fonts.load` first.
+- Only Lottie still shows a placeholder.
+- In the inspector, the graphic buttons are no longer greyed out.
+
+**Other text kept consistent with the new behaviour:**
+- the MCP tool descriptions and the `capabilities` tool, which now reports who draws graphics instead of reporting libass;
+- `.claude/agents/motion.md`;
+- the server start-up line;
+- `npm run doctor`;
+- the Remotion scripts' messages;
+- `.env.example` and the README (the intro, the features, the export engines, the configuration table with `STUDIO_GRAPHICS`, and the layout).
+
+**Bugs found and fixed on the way:**
+- **In the optional Remotion composition (our MIT code in `remotion/`):** text overlays with fade / typewriter / word-by-word, and pictures with a fade, lost their centring. `translate(-50%,-50%) … none` is an invalid CSS transform, so browsers dropped it. This showed up in the comparison below; after the fix, those cases match.
+- **In the ffmpeg graph:** a video picture-in-picture or B-roll that starts between source frames showed nothing in single-frame renders. Fixed with `fps=…:start_time=0`.
+- **Video B-roll fades** restarted at the start of a ranged window. They now use the overlay's own time.
+- **The default "Subscribed ✓" label:** no bundled font has ✓, so the tick is drawn as a path.
+
+### 4. How it was verified
+
+All of this ran on the same machine as before: macOS on Apple Silicon, Node 24.13, Homebrew ffmpeg 9.0.2 **without libass or drawtext**, and Python 3.9 without Whisper.
+
+**Basic checks:**
+- `npm run typecheck` exits 0, both with Remotion absent and with it installed (core plus `remotion/`).
+- `npm test`: **43 of 43 pass** with Remotion absent (final run). With Remotion installed, 42 of 42 passed; the `STUDIO_GRAPHICS` config test was added after that run. New or changed tests:
+  - `tests/shaping.test.ts`: the Bengali proof from section 2, for every renderer face and both TTF files.
+  - `tests/overlay.test.ts` (11 tests):
+    - every graphic draws, and nothing is drawn outside its time;
+    - shapes draw themselves on, and fade, typewriter and slide move;
+    - typewriter is grapheme-safe;
+    - Bengali digits in counters;
+    - all 19 caption styles draw, and each one changes when the next word is spoken;
+    - captions-only mode and the merged intervals;
+    - font weights;
+    - the picture-in-picture frame and its rounded mask, checked pixel by pixel;
+    - a real ffmpeg frame that shows the title card's colour and a burned-in caption.
+  - `tests/ffrender.test.ts`: the canvas input in the graph, and an export where only the Lottie animation is listed as left out.
+  - `tests/optional.test.ts`: the plans with and without Remotion and with the switch; the README table matches `FEATURES`.
+  - `tests/config.test.ts`: `STUDIO_GRAPHICS`.
+  - `tests/server-no-remotion.test.ts`: an export with a shape and captions leaves nothing out.
+
+**Proof with Remotion absent, on a fresh copy of the final code.** I copied exactly the publishable files into `./.cache/fresh-o2` and ran `PORT=4185 npm start` there.
+- npm installed 233 packages, none of them Remotion. It built the UI and started.
+- The server printed: `renderer: ffmpeg + built-in graphics. Remotion is not installed (it is optional); only Lottie needs it`.
+- **`scripts/no-remotion-check.ts`: 22 of 22 checks pass.** The project uses:
+  - two clips, reordered, with 2× speed, a speed ramp, a zoom, a grade, a LUT, effects and transitions;
+  - title, lower third, text and kinetic text;
+  - a picture-in-picture image with a border, rotation and pop;
+  - a video picture-in-picture;
+  - circle and arrow shapes;
+  - a counter with Bengali digits, the subscribe button, a stat card, a comment bubble and icon badges;
+  - B-roll, a progress bar, ducked music and a logo;
+  - SRT captions in karaoke style with a Bengali line.
+
+  The results:
+  - the plan leaves **nothing out**;
+  - the full export is h264 + aac, 15.49 s, matching the timeline;
+  - the captions are burned in, with no subtitle track, and there is an `.srt` beside the file;
+  - a ranged 2–5 s export is 3.00 s long;
+  - the `remotion` engine and `transcribe` are each refused with one plain line.
+
+  I looked at eight export frames: every graphic is where it should be, and the Bengali is shaped.
+- `npm run typecheck` and `npm test` (43 of 43) also pass inside that copy.
+- **`scripts/preview-check.ts`**, in headless Brave against the fresh server: all checks pass.
+  - The built-in preview plays and pauses.
+  - Auto captions is shown as unavailable, and Import SRT is offered.
+  - The graphics canvas has drawn pixels, and there are no page errors.
+  - In the screenshots, the preview shows the kinetic text, shapes, picture frame, lower third, karaoke caption, progress bar and comment bubble, as in the export.
+- **`scripts/mcp-smoke.ts`** works through the real MCP server: `capabilities` reports `ffmpeg + built-in graphics`, and `view_frame` returns an image.
+
+**The Remotion switch, with `npm run remotion:install`** (and `REMOTION_BROWSER` set to Brave, as in part 1). I ran `scripts/remotion-switch-check.ts`:
+- Default mode: graphics are drawn by the built-in renderer. A Lottie file I wrote (a red square that grows) is rendered by Remotion, and the plan leaves nothing out. The 4.00 s export shows the kinetic text, the Lottie square and the Bengali caption.
+- `STUDIO_GRAPHICS=remotion`: graphics are drawn by Remotion, captions by the built-in renderer. The plan leaves nothing out, and the 4.00 s export is correct.
+- Afterwards I ran `npm run remotion:remove`, and typecheck and tests passed again (42 of 42 at that point; 43 of 43 in the final run).
+
+**A reference comparison against Remotion** (`scripts/remotion-compare.ts`).
+- The setup: the same project frame over a black clip, drawn once by Remotion (`renderStill`) and once by the built-in renderer through ffmpeg, at 1280×720.
+- The cases: 26 graphic cases and all 19 caption styles. Each case writes a side-by-side picture.
+- The metric is the overlap of bright pixels (IoU) plus the mean absolute difference (0–255).
+
+| Result | Cases |
+|---|---|
+| IoU 0.94–1.00 | title, lower third, all five text animations, kinetic (Latin), all seven shapes, counter, progress, subscribe, comment, post |
+| IoU 0.85–0.93 | Bengali kinetic text, Bengali counter, network; captions box, outline, neon, underline, gradient, shadow3d, reveal, duo, tag, focus, lime |
+| IoU 0.61–0.77 | stat, icons, growth (0.43); captions classic, karaoke, stagger, kinetic, bounce, glass, lectureBar, minimal |
+
+- The mean difference is ≤ 2.5 in every case.
+- I looked at every low case side by side. They show the same design, colours and positions. What differs:
+  - shifts of 1–4 px in thin caption text;
+  - glows: the stat number's glow is weaker than Chrome's, and the icon glow spreads slightly differently;
+  - the growth chart is 1–2 px off;
+  - lectureBar's underline sits about 2 px higher.
+- I found no missing element or wrong layout in the final run. Two real differences were fixed after the first run:
+  - the icon badge glow had filled the badge;
+  - the classic and minimal captions had counted a trailing space.
+
+**Speed, measured once on this machine** (60 s of 1080p25 test footage, `h264_videotoolbox`):
+- 6.8 s without graphics;
+- 7.9 s with karaoke captions for the whole length plus a progress bar;
+- drawing alone is about 1.2 ms per frame.
+
+No other benchmark was run.
+
+**Privacy.**
+- `node scripts/privacy-scan.mjs` scanned 119 publishable files and reported "Nothing found".
+- **Found and fixed:** the new local runner file `run-oss2.sh` (untracked) contains the drive path and was not git-ignored. The privacy test caught it, and it is now in `.gitignore`. It is a local tooling file like `run-oss.sh` and must be deleted before publishing (see O1, open item 2).
+
+### 5. The feature table (also in README.md and `GET /api/capabilities`)
+
+| Feature | Needs | Without it |
+|---|---|---|
+| Import, cut, split, trim, reorder, undo, markers, transcript editing, silence removal, QA | nothing extra (Node.js + ffmpeg) | - |
+| MP4 export: several clips, any order, speed and speed ramps, grade, LUTs, zooms, Ken Burns, effects, fades, B-roll, video picture-in-picture, logo, music, ducking, loudness | nothing extra (Node.js + ffmpeg) | - |
+| Graphics in exports, drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, shapes (arrow, circle, underline, box, highlighter, tick, cross), counters (with Bengali digits), progress bar, subscribe button, picture-in-picture frames, stat / comment / post cards, icon badges, network, growth chart | nothing extra (Node.js + ffmpeg) | - |
+| Captions burned into the picture, in all 19 caption styles (Bengali shaped correctly) | nothing extra (Node.js + ffmpeg) | - |
+| Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs are not shown) | nothing extra (Node.js + ffmpeg) | - |
+| Agent "eyes": rendered frames, contact sheets, scopes, thumbnails | nothing extra (Node.js + ffmpeg) | - |
+| Timestamps printed on contact sheets | ffmpeg built with freetype/drawtext (optional) | contact sheets have no labels |
+| Lottie animations (After Effects / Bodymovin, LottieFiles) | Remotion (optional, not MIT) | shown as a labelled box in the preview, left out of exports and listed |
+| Slide, wipe, zoom, whip and light-leak transitions; camera shake; the exact VHS look | Remotion (optional, not MIT) | the ffmpeg renderer uses a fade from black, grain + RGB split for VHS, and leaves out shake; the export says so |
+| The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture, pop / slide / rotation of video picture-in-picture | Remotion (optional, not MIT) | the ffmpeg renderer draws glass panels without blur, the highlighter see-through, and video pictures with a fade; the export lists these |
+| Frame-exact Remotion player in the editor | Remotion (optional, not MIT) | the built-in preview |
+| Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion) | Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion | the built-in renderer draws them |
+| Storyboard workspace (a separate Remotion project you point STORYBOARD_DIR at) | Remotion (optional, not MIT) | off; the Storyboard tab says how to turn it on |
+| Automatic captions (speech to text) | Python + a Whisper engine (optional) | import an SRT file (editor: Import SRT button; agents: the import_srt tool) |
+
+### Not verified / could not run
+
+- **Linux, WSL and Windows were not run.** npm lists prebuilt `@napi-rs/canvas` binaries for them, but none was loaded here. The `pipe:0` input was chosen because it is the most portable choice, but it was run only on macOS. O5's CI is the first real test.
+- **The preview was tested only in a Chromium-based browser (Brave).** Safari and Firefox were not tried. Safari does not support `ctx.filter`, so the soft blur of the "focus" caption style is likely to be missing there.
+- **Long footage:** the longest render was 60 s. An hour-long export was not tried.
+- **Emoji are not covered.** No emoji font is bundled. An emoji in a text or comment (for example the 🔥 in the editor's sample comment text) is drawn only if the system has an emoji font that Skia finds. On a bare Linux machine it will probably be missing.
+- **Remotion with its own downloaded headless shell** still hangs on this machine (as in part 1), so the Remotion runs above used Brave.
+
+### Open items
+
+1. **Differences from Remotion that remain** (all listed in the export plan or in the comparison above):
+   - the glass panels do not blur what is behind them;
+   - the highlighter is see-through instead of multiplied;
+   - video picture-in-picture only fades: no pop, slide or rotation;
+   - small 1–4 px text offsets and slightly different glow strengths.
+2. **O3 needs to record in THIRD-PARTY.md:**
+   - `@napi-rs/canvas` and everything bundled in its binary, including the MPL-2.0 crates and the components the SBOM leaves without a licence;
+   - the Lucide icon outlines (ISC);
+   - the `@fontsource` fonts the renderer now draws with;
+   - `harfbuzzjs` (a devDependency).
+3. **Overlay frames are drawn on the server's main thread** while ffmpeg encodes. The server can answer other requests whenever the pipe to ffmpeg is full, but how responsive it stays during a long export was not measured. A worker thread would be cleaner.
+4. `DATA_SUBDIRS` still creates an unused `fonts/` folder, which libass used before. It is harmless, but it can be removed later.
+5. **Note for O4's troubleshooting page.** Do not suggest `PORT=4190` in the docs. Node's `fetch` refuses some ports (4190 is one of them), so the MCP server and the scripts cannot reach a server on that port. I hit this during the fresh-copy run and moved to port 4185.
+6. **Cleanup.** Everything made for this phase in `./.cache` was deleted: the fresh copies, test media, renders, galleries, shaping sheets, the comparison pictures, the Remotion bundle and the data folders. About 720 MB was freed. Remotion was removed again with `npm run remotion:remove`. `.cache/private-terms.txt` was kept, as O1 requires.
+   - **Outside this folder, against the rule.** Two third-party tools wrote to the OS temp folder: they do this by themselves, and our code does not ask them to.
+     - Headless Brave, used by the Remotion runs and the preview check, made four small profile folders (20 kB). I deleted them.
+     - `tsx`, which runs every `npm` script since O1, keeps its compile cache there (`tsx-501`, 3.7 MB). I left it, because it is shared and was there before this phase.
+     - O5 could point both at `./.cache` (`TMPDIR` for the scripts).
+
+   The developer scripts written for this phase stay in `scripts/`:
+   - `bangla-shaping-check.ts`
+   - `overlay-gallery.ts`
+   - `remotion-compare.ts`
+   - `remotion-switch-check.ts`
+   - `gen-icons.mjs`

@@ -20,6 +20,13 @@ test('defaults: data beside the repo, port 4000, private host', () => {
   assert.equal(c.storyboardDir, '');
 });
 
+test('graphics switch: built-in renderer by default, Remotion only when asked for', () => {
+  assert.equal(resolveConfig({}, {root}).graphics, 'builtin');
+  assert.equal(resolveConfig({STUDIO_GRAPHICS: 'remotion'}, {root}).graphics, 'remotion');
+  assert.equal(resolveConfig({STUDIO_GRAPHICS: 'REMOTION'}, {root}).graphics, 'remotion');
+  assert.equal(resolveConfig({STUDIO_GRAPHICS: 'something'}, {root}).graphics, 'builtin');
+});
+
 test('platform-specific defaults', () => {
   assert.equal(resolveConfig({}, {root, platform: 'win32'}).python, 'python');
   assert.equal(resolveConfig({}, {root, platform: 'darwin'}).videoEncoder, 'h264_videotoolbox');

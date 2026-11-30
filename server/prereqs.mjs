@@ -86,14 +86,12 @@ export function checkPrereqs(cfg, opts = {}) {
       fix: hasEncoder ? undefined : 'install an ffmpeg build with libx264, or set FAST_ENCODER to an encoder listed by "ffmpeg -encoders"',
     });
     const filters = tryRun(cfg.ffmpeg, ['-hide_banner', '-filters'])?.out ?? '';
-    const hasAss = /\sass\s/.test(filters);
-    checks.push({name: 'ffmpeg libass (burned-in captions and text titles)', ok: hasAss, required: false, detail: hasAss ? 'available' : 'missing - ffmpeg exports carry captions as a subtitle track (not burned in) and leave out text titles', fix: hasAss ? undefined : 'install an ffmpeg build with libass (most full builds include it)'});
     const hasDrawtext = /\sdrawtext\s/.test(filters);
     checks.push({name: 'ffmpeg drawtext (timestamps on contact sheets)', ok: hasDrawtext, required: false, detail: hasDrawtext ? 'available' : 'missing - contact sheets for agents are made without timestamp labels', fix: hasDrawtext ? undefined : 'install an ffmpeg build with freetype (most full builds include it)'});
   }
 
   const rem = remotionStatus(cfg);
-  checks.push({name: 'Remotion renderer (optional)', ok: rem.available, required: false, detail: rem.available ? `installed (${rem.version})` : `${rem.reason} - the ffmpeg renderer is used; motion-graphics templates are unavailable`, fix: rem.available ? undefined : rem.installed ? undefined : REMOTION_ENABLE});
+  checks.push({name: 'Remotion renderer (optional)', ok: rem.available, required: false, detail: rem.available ? `installed (${rem.version})` : `${rem.reason} - graphics and captions are drawn by the built-in renderer; only Lottie animations need Remotion`, fix: rem.available ? undefined : rem.installed ? undefined : REMOTION_ENABLE});
 
   if (opts.python !== false) {
     const {python: pyOk, pythonVersion, engines} = detectWhisper(cfg);

@@ -1,20 +1,24 @@
 // Built-in preview: plays the edit with the browser's own <video>/<audio> elements and draws grade, zooms,
-// transitions, effects, captions, titles, pictures and B-roll with CSS/SVG. Needs no Remotion.
+// transitions, effects and B-roll with CSS/SVG. Graphics and captions are drawn on a <canvas> by the same code the
+// export uses (shared/overlay), so titles, kinetic text, shapes, counters, cards and all caption styles look the
+// same here as in the exported file. Needs no Remotion.
 //
-// It is a close preview, not a frame-exact one: LUTs are not shown (the export applies them), caption animations are
-// simpler, and motion-graphics overlays (which only the optional Remotion renderer draws) appear as labelled boxes.
-// When Remotion is installed the editor can use the frame-exact Remotion player instead (remotion/Preview.tsx).
+// It is a close preview, not a frame-exact one: LUTs are not shown (the export applies them), and Lottie animations
+// (which only the optional Remotion renderer draws) appear as labelled boxes. When Remotion is installed the editor
+// can use the frame-exact Remotion player instead (remotion/Preview.tsx).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import type {Asset, CaptionStyle, ColorGrade, Effect, Overlay, Project, Word} from '../shared/types';
-import {capTlToSrc, layoutSegments, mergeGrade, placedCaptions, placedZooms, projectDuration, speedAt, timelineToSource, type PlacedCaption, type PlacedSegment} from '../shared/timeline';
-import {fontStack} from '../shared/fonts';
-import {get, set, useStore, MOTION_GRAPHICS} from './store';
+import type {Asset, ColorGrade, Effect, Overlay, Project} from '../shared/types';
+import {layoutSegments, mergeGrade, placedZooms, projectDuration, speedAt, timelineToSource, type PlacedSegment} from '../shared/timeline';
+import {FONT_WEIGHTS, FONTS} from '../shared/fonts';
+import {drawLayerFrame, isVideoPip, layerItems, REMOTION_ONLY_TYPES} from '../shared/overlay/frame';
+import type {Picture} from '../shared/overlay/graphics';
+import {enterExit as sharedEnterExit} from '../shared/overlay/anim';
+import {get, set, useStore} from './store';
 import type {PreviewPlayer} from './player';
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const easeInOutCubic = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
-const easeOutBack = (x: number) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
 
 type Want = {src: number; rate: number; volume: number; muted: boolean};
 
@@ -163,7 +167,6 @@ export function NativePreview({project, register}: {project: Project; register: 
 
   const segs = useMemo(() => layoutSegments(project), [project]);
   const zooms = useMemo(() => placedZooms(project), [project]);
-  const captions = useMemo(() => placedCaptions(project), [project]);
   const assets = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
   const t = time;
   const W = project.width;
@@ -187,7 +190,7 @@ export function NativePreview({project, register}: {project: Project; register: 
   const mainVideos = [...new Set(segs.map((s) => s.assetId))].map((id) => assets.get(id)).filter((a): a is Asset => !!a && (a.kind === 'video' || a.kind === 'image'));
   const segStyle = seg ? segmentStyle(seg, t, W, frame) : null;
   const lutOn = !!(seg?.lut ?? project.lut)?.intensity;
-  const motion = project.overlays.filter((o) => MOTION_GRAPHICS.includes(o.type));
+  const motion = project.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type));
   const ov = (o: Overlay) => t >= o.start && t < o.end;
 
   return (
@@ -227,38 +230,34 @@ export function NativePreview({project, register}: {project: Project; register: 
         {mainVideos.filter((a) => a.cleanAudio).map((a) => <audio key={`c${a.id}`} ref={reg(`c:${a.id}`)} src={`/preview/${a.id}/clean`} preload="auto" />)}
         {project.audio.map((cl) => <audio key={cl.id} ref={reg(`m:${cl.id}`)} src={`/preview/${cl.assetId}`} preload="auto" />)}
 
-        {/* pictures and B-roll */}
-        {project.overlays.filter((o) => o.type === 'broll' || o.type === 'image').map((o) => {
+        {/* B-roll and video picture-in-picture (pictures and the frames of video pictures are on the graphics canvas) */}
+        {project.overlays.filter((o) => o.type === 'broll' || isVideoPip(project, o)).sort((x, y) => (x.type === 'broll' ? 0 : 1) - (y.type === 'broll' ? 0 : 1)).map((o) => {
           const a = o.assetId ? assets.get(o.assetId) : undefined;
           if (!a) return null;
           const on = ov(o);
-          const fx = enterExit(o.animation ?? 'fade', t - o.start, o.end - o.start);
+          const fx = enterExit(o.type === 'broll' ? (o.animation ?? 'fade') : o.animation === 'none' ? 'none' : 'fade', t - o.start, o.end - o.start);
           const mediaEl = (style: React.CSSProperties) => (a.kind === 'video' ? <video ref={reg(`o:${o.id}`)} src={`/preview/${a.id}`} preload="auto" playsInline muted style={style} /> : <img src={`/preview/${a.id}`} style={style} alt="" />);
           if (o.type === 'broll') return <div key={o.id} style={{position: 'absolute', inset: 0, opacity: on ? fx.opacity : 0, filter: 'url(#np-grade-project)'}}>{mediaEl({width: '100%', height: '100%', objectFit: 'cover'})}</div>;
+          // as in the export: rounded corners and a fade; the shadow and border come from the graphics canvas
+          const w = (o.w ?? 0.3) * W;
+          const h = o.h ? o.h * H : w * (a.height / Math.max(1, a.width));
           return (
-            <div key={o.id} style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${(o.w ?? 0.3) * 100}%`, transform: `translate(-50%, -50%) rotate(${o.rotation ?? 0}deg) ${fx.transform}`, opacity: on ? fx.opacity : 0}}>
-              {mediaEl({width: '100%', height: o.h ? o.h * H : 'auto', objectFit: 'cover', display: 'block', borderRadius: (o.radius ?? 16) * u, border: o.border ? `${o.border * u}px solid ${o.borderColor ?? '#fff'}` : undefined, boxShadow: o.shadow === false ? undefined : '0 18px 50px rgba(0,0,0,.55)'})}
+            <div key={o.id} style={{position: 'absolute', left: (o.x ?? 0.5) * W - w / 2, top: (o.y ?? 0.5) * H - h / 2, width: w, height: h, opacity: on ? fx.opacity : 0, borderRadius: (o.radius ?? 16) * u, overflow: 'hidden'}}>
+              {mediaEl({width: '100%', height: '100%', objectFit: 'cover', display: 'block'})}
             </div>
           );
         })}
 
         {project.color.vignette > 0 && <div style={{position: 'absolute', inset: 0, background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,${project.color.vignette}) 100%)`}} />}
 
-        {project.overlays.filter((o) => o.type === 'progress' && ov(o)).map((o) => (
-          <div key={o.id} style={{position: 'absolute', left: 0, right: 0, [(o.y ?? 1) < 0.5 ? 'top' : 'bottom']: 0, height: (o.size ?? 10) * u, background: 'rgba(255,255,255,.18)'}}>
-            <div style={{height: '100%', width: `${clamp((t - o.start) / (o.end - o.start)) * 100}%`, background: o.color ?? project.brand.secondary}} />
-          </div>
-        ))}
-
         {motion.filter(ov).map((o) => <MotionPlaceholder key={o.id} o={o} u={u} />)}
-        {project.overlays.filter((o) => (o.type === 'title' || o.type === 'lowerThird' || o.type === 'text') && ov(o)).map((o) => <TextOverlay key={o.id} o={o} project={project} t={t} />)}
-
-        {project.captionStyle.enabled && <NativeCaptions captions={captions} style={project.captionStyle} t={t} u={u} />}
+        {/* titles, lower thirds, text, kinetic text, shapes, counters, progress bar, subscribe, cards, pictures, captions */}
+        <OverlayCanvas project={project} t={t} />
 
         {project.brand.logoAssetId && project.brand.logoCorner !== 'none' && assets.get(project.brand.logoAssetId) && <Logo a={assets.get(project.brand.logoAssetId)!} corner={project.brand.logoCorner} u={u} />}
       </div>
-      <div className="native-badge" title="Built-in preview (no Remotion). The export may differ slightly; motion graphics and LUTs are not drawn here.">
-        built-in preview{lutOn ? ' · LUT not shown' : ''}{motion.length ? ` · ${motion.length} motion graphic${motion.length > 1 ? 's' : ''} need Remotion` : ''}
+      <div className="native-badge" title="Built-in preview (no Remotion). Graphics and captions are drawn by the same code as the export; LUTs and Lottie animations are not drawn here.">
+        built-in preview{lutOn ? ' · LUT not shown' : ''}{motion.length ? ` · ${motion.length} Lottie animation${motion.length > 1 ? 's' : ''} need Remotion` : ''}
       </div>
     </div>
   );
@@ -411,62 +410,65 @@ function Grain({amount, seed}: {amount: number; seed: number}) {
 }
 
 // ------------------------------------------------------------------ overlays
-function enterExit(anim: Overlay['animation'] | undefined, lt: number, dur: number) {
-  const outK = clamp((dur - lt) / 0.3);
-  const inK = clamp(lt / 0.35);
-  if (anim === 'none' || anim === 'typewriter' || anim === 'words' || anim === 'draw') return {opacity: anim === 'none' ? 1 : outK, transform: 'none'};
-  if (anim === 'pop') return {opacity: Math.min(1, inK * 2) * outK, transform: `scale(${0.6 + 0.4 * easeOutBack(inK)})`};
-  if (anim === 'slide') return {opacity: outK, transform: `translateX(${(1 - easeOutCubic(inK)) * -120}%)`};
-  return {opacity: clamp(lt / 0.3) * outK, transform: 'none'};
-}
-function revealText(text: string, anim: Overlay['animation'], t: number): string {
-  if (anim === 'typewriter') return [...text].slice(0, Math.floor(t / 0.045)).join('');
-  if (anim === 'words') return text.split(/(\s+)/).slice(0, Math.floor(t / 0.18) * 2 + 1).join('');
-  return text;
+/** Fade of B-roll and video pictures (the same curve as the export). */
+const enterExit = (anim: Overlay['animation'] | undefined, lt: number, dur: number) => sharedEnterExit(anim, lt, dur, 25);
+
+/** Fonts and pictures for the graphics canvas, loaded once; `version` changes when something new has loaded. */
+function useCanvasAssets(project: Project) {
+  const [version, setVersion] = useState(0);
+  const images = useRef(new Map<string, Picture>());
+  useEffect(() => {
+    // the canvas does not load web fonts by itself: ask for every family and weight it may use
+    const sample = 'বাংলা Abc ১২৩';
+    Promise.all(FONTS.flatMap((f) => FONT_WEIGHTS[f].map((w) => document.fonts.load(`${w} 40px "${f}"`, sample).catch(() => undefined))))
+      .then(() => setVersion((v) => v + 1))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    for (const o of project.overlays) {
+      if (o.type !== 'image' || !o.assetId || images.current.has(o.assetId)) continue;
+      const a = project.assets.find((x) => x.id === o.assetId);
+      if (a?.kind !== 'image') continue;
+      const img = new Image();
+      img.onload = () => {
+        images.current.set(a.id, img);
+        setVersion((v) => v + 1);
+      };
+      img.src = `/preview/${a.id}`;
+    }
+  }, [project.overlays, project.assets]);
+  return {images: images.current, version};
 }
 
-function TextOverlay({o, project, t}: {o: Overlay; project: Project; t: number}) {
+/** Graphics and captions, drawn by shared/overlay exactly as the export draws them. */
+function OverlayCanvas({project, t}: {project: Project; t: number}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const {images, version} = useCanvasAssets(project);
+  const items = useMemo(() => layerItems(project, 0, Infinity), [project]);
   const W = project.width;
   const H = project.height;
-  const u = Math.min(W, H) / 1080;
-  const b = project.brand;
-  const font = fontStack(o.font ?? b.font);
-  const lt = t - o.start;
-  const fx = enterExit(o.animation ?? (o.type === 'lowerThird' ? 'slide' : 'pop'), lt, o.end - o.start);
-  const text = revealText(o.text ?? '', o.animation, lt);
-  if (o.type === 'title') {
-    return (
-      <div style={{position: 'absolute', inset: 0, background: `linear-gradient(135deg, ${b.primary}, #0b1020)`, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: fx.opacity}}>
-        <div style={{transform: fx.transform, textAlign: 'center', fontFamily: font, color: b.text, padding: 60 * u}}>
-          <div style={{fontSize: (o.size ?? 96) * u, fontWeight: 700, lineHeight: 1.2}}>{text}</div>
-          {o.subtitle && <div style={{fontSize: 44 * u, marginTop: 24 * u, color: b.secondary, fontWeight: 600}}>{o.subtitle}</div>}
-        </div>
-      </div>
-    );
-  }
-  if (o.type === 'lowerThird') {
-    return (
-      <div style={{position: 'absolute', left: 70 * u, ...(H > W ? {top: H * 0.1} : {bottom: 150 * u}), transform: fx.transform, opacity: fx.opacity, fontFamily: font}}>
-        <div style={{background: b.primary, color: b.text, fontSize: (o.size ?? 46) * u, fontWeight: 700, padding: `${12 * u}px ${28 * u}px`, borderLeft: `${10 * u}px solid ${b.secondary}`}}>{text}</div>
-        {o.subtitle && <div style={{background: 'rgba(0,0,0,.75)', color: '#fff', fontSize: 30 * u, padding: `${8 * u}px ${28 * u}px`, display: 'inline-block'}}>{o.subtitle}</div>}
-      </div>
-    );
-  }
-  return (
-    <div style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.2) * 100}%`, transform: `translate(-50%, -50%) rotate(${o.rotation ?? 0}deg) ${fx.transform}`, opacity: fx.opacity, fontFamily: font, fontWeight: 800, fontSize: (o.size ?? 72) * u, color: o.color ?? b.text, textAlign: 'center', textShadow: '0 4px 18px rgba(0,0,0,.6)', whiteSpace: 'pre-wrap', width: 'max-content', maxWidth: W * 0.9}}>
-      {text}
-    </div>
-  );
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    try {
+      drawLayerFrame({ctx, W, H, u: Math.min(W, H) / 1080, fps: project.fps, brand: project.brand, images}, project, items, t);
+    } catch (e) {
+      console.warn('graphics preview', e);
+    }
+  }, [t, items, version, project, images, W, H]);
+  return <canvas ref={ref} width={W} height={H} style={{position: 'absolute', inset: 0, width: W, height: H, pointerEvents: 'none'}} />;
 }
 
-/** Motion graphics are drawn only by the optional Remotion renderer: show where they are, and why they are not drawn. */
+/** Lottie animations are drawn only by the optional Remotion renderer: show where they are, and why they are not drawn. */
 function MotionPlaceholder({o, u}: {o: Overlay; u: number}) {
   const w = Math.max(0.3, Math.min(0.6, o.w ?? 0.3));
   return (
-    <div title="Motion graphics are drawn only by the optional Remotion renderer (npm run remotion:install). ffmpeg exports leave this out." style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${w * 100}%`, transform: 'translate(-50%, -50%)', border: `${3 * u}px dashed rgba(255,255,255,.75)`, borderRadius: 12 * u, background: 'rgba(0,0,0,.35)', color: '#fff', fontFamily: 'Inter, sans-serif', fontSize: 40 * u, padding: `${14 * u}px ${18 * u}px`, textAlign: 'center', lineHeight: 1.3}}>
+    <div title="Lottie animations are drawn only by the optional Remotion renderer (npm run remotion:install). Exports without it leave this out." style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${w * 100}%`, transform: 'translate(-50%, -50%)', border: `${3 * u}px dashed rgba(255,255,255,.75)`, borderRadius: 12 * u, background: 'rgba(0,0,0,.35)', color: '#fff', fontFamily: 'Inter, sans-serif', fontSize: 40 * u, padding: `${14 * u}px ${18 * u}px`, textAlign: 'center', lineHeight: 1.3}}>
       <b>{o.type}</b>
       {o.text ? `: ${String(o.text).replace(/\*/g, '').split('\n')[0].slice(0, 40)}` : ''}
-      <div style={{fontSize: 30 * u, opacity: 0.8}}>motion graphic - needs Remotion</div>
+      <div style={{fontSize: 30 * u, opacity: 0.8}}>Lottie - needs Remotion</div>
     </div>
   );
 }
@@ -479,60 +481,4 @@ function Logo({a, corner, u}: {a: Asset; corner: string; u: number}) {
   if (corner.includes('l')) pos.left = m;
   else pos.right = m;
   return <img src={`/preview/${a.id}`} style={pos} alt="" />;
-}
-
-// ------------------------------------------------------------------ captions (simplified styles)
-function wordsOf(c: PlacedCaption): Word[] {
-  if (c.words && c.words.length) return c.words;
-  const parts = c.text.split(/\s+/).filter(Boolean);
-  const d = (c.srcEnd - c.srcStart) / Math.max(1, parts.length);
-  return parts.map((w, i) => ({w, t0: c.srcStart + i * d, t1: c.srcStart + (i + 1) * d}));
-}
-
-function NativeCaptions({captions, style, t, u}: {captions: PlacedCaption[]; style: CaptionStyle; t: number; u: number}) {
-  const c = captions.find((x) => t >= x.start && t < x.end);
-  if (!c) return null;
-  const preset = style.preset ?? 'classic';
-  const lt = t - c.start;
-  const srcT = capTlToSrc(c, t);
-  const words = wordsOf(c);
-  const cur = words.findIndex((w) => srcT >= w.t0 && srcT < w.t1);
-  const k = style.animation === 'pop' ? easeOutBack(clamp(lt / 0.14)) : 1;
-  const opacity = style.animation === 'fade' ? Math.min(1, lt / 0.15) : 1;
-  const size = style.size * u;
-  const upper = style.uppercase || preset === 'outline';
-  const base: React.CSSProperties = {
-    fontFamily: fontStack(style.font),
-    fontSize: preset === 'kinetic' ? size * 1.8 : preset === 'minimal' ? size * 0.75 : size,
-    fontWeight: preset === 'minimal' ? 500 : (style.weight ?? 800),
-    color: style.color,
-    lineHeight: 1.3,
-    textTransform: upper ? 'uppercase' : 'none',
-    WebkitTextStroke: preset === 'outline' ? `${Math.max(6, style.stroke) * u}px #000` : style.stroke ? `${style.stroke * u}px #000` : undefined,
-    paintOrder: 'stroke fill',
-    textShadow: preset === 'neon' ? `0 0 ${8 * u}px ${style.highlight}, 0 0 ${22 * u}px ${style.highlight}` : style.background ? undefined : '0 3px 12px rgba(0,0,0,.7)',
-    background: (preset === 'classic' || preset === 'karaoke') && style.background ? style.background : undefined,
-    padding: style.background ? `${8 * u}px ${22 * u}px` : 0,
-    borderRadius: 10 * u,
-  };
-  let content: React.ReactNode;
-  if (preset === 'minimal') content = c.text;
-  else if (preset === 'kinetic') content = cur >= 0 ? <span style={{color: cur % 3 === 1 ? style.highlight : style.color}}>{words[cur].w}</span> : null;
-  else
-    content = words.map((w, i) => {
-      if (preset === 'stagger' && srcT < w.t0) return null;
-      const on = preset === 'karaoke' ? srcT >= w.t0 : i === cur;
-      const chip = preset === 'box' && i === cur;
-      return (
-        <span key={i} style={{color: on ? (chip ? '#000' : style.highlight) : style.color, background: chip ? style.highlight : undefined, borderRadius: chip ? 0.18 * size : undefined, padding: chip ? `0 ${0.18 * size}px` : undefined, marginRight: '0.25em', display: 'inline-block'}}>
-          {w.w}
-        </span>
-      );
-    });
-  if (content === null) return null;
-  return (
-    <div style={{position: 'absolute', left: 0, right: 0, top: `${style.y * 100}%`, display: 'flex', justifyContent: 'center', transform: `translateY(-50%) scale(${0.85 + 0.15 * k})`, opacity, pointerEvents: 'none'}}>
-      <div style={{maxWidth: `${style.maxWidth * 100}%`, textAlign: 'center', ...base}}>{content}</div>
-    </div>
-  );
 }

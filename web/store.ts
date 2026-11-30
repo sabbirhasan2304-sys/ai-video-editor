@@ -28,7 +28,7 @@ export interface Caps {
   renderer: string;
   remotion: {available: boolean; installed: boolean; version: string; reason: string; enable: string; licence: string};
   whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string};
-  libass: {available: boolean; enable: string};
+  graphics: {by: 'builtin' | 'remotion'; requested: string; note: string};
   drawtext: {available: boolean};
   features: {feature: string; needs: string; needsLabel: string; available: boolean; without: string; enable: string}[];
 }
@@ -249,8 +249,8 @@ export function toast(msg: string, ms = 7000) {
   setTimeout(() => get().error === msg && set({error: null}), ms);
 }
 
-/** Motion-graphics overlays that only the optional Remotion renderer draws (same list as server/ffrender.ts). */
-export const MOTION_GRAPHICS = ['kinetic', 'shape', 'counter', 'lottie', 'subscribe', 'stat', 'comment', 'post', 'icons', 'network', 'growth'];
+/** Overlays that only the optional Remotion renderer draws (same list as shared/overlay/frame.ts); everything else is built in. */
+export const REMOTION_ONLY = ['lottie'];
 /** One line: why a Remotion feature is unavailable and how to enable it; null when Remotion is available. */
 export function remotionMissing(what = 'This'): string | null {
   const c = get().caps;

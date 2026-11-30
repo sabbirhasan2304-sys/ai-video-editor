@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {config, ROOT} from '../server/config.mjs';
-import {buildAss, buildGraph, ffmpegRender, ffmpegStill, mainPieces} from '../server/ffrender';
+import {buildGraph, ffmpegRender, ffmpegStill, mainPieces} from '../server/ffrender';
 import {emptyProject, mainDuration, projectDuration} from '../shared/timeline';
 import type {Asset, Project} from '../shared/types';
 import {hasFfmpeg} from './lib/server';
@@ -41,7 +41,8 @@ function project(): Project {
   );
   p.zooms.push({id: 'z', assetId: 'a', srcStart: 3, srcEnd: 5, x: 0.3, y: 0.3, scale: 1.5, ease: 0.2});
   p.overlays.push({id: 'o', type: 'image', assetId: 'p', start: 0.5, end: 2, x: 0.8, y: 0.2, w: 0.2});
-  p.overlays.push({id: 'k', type: 'kinetic', start: 0, end: 1, text: 'left out'});
+  p.overlays.push({id: 'k', type: 'kinetic', start: 0, end: 1, text: 'drawn by the built-in renderer'});
+  p.overlays.push({id: 'l', type: 'lottie', start: 0, end: 1});
   p.audio.push({id: 'm1', assetId: 'm', start: 0, in: 0, out: 6, volume: 0.3, fadeIn: 0.5, fadeOut: 0.5, duck: true, lane: 'music'});
   return p;
 }
@@ -54,42 +55,35 @@ test('main track pieces: reorder, speed and ramp steps cover the timeline exactl
   assert.ok(projectDuration(p) > mainDuration(p), 'music runs past the picture: the render pads with black');
   assert.ok(pcs.some((pc) => pc.speed === 2));
   assert.ok(pcs.filter((pc) => pc.ramp).length > 3, 'ramp split into steps');
-  const g = buildGraph(p, 0, projectDuration(p), {lutDir: dir, fontsDir: dir, gfx: []}, {caps: {remotion: false, libass: false}});
+  const g = buildGraph(p, 0, projectDuration(p), {lutDir: dir, gfx: [], canvas: {intervals: [{a: 0, b: 1}]}}, {caps: {remotion: false}});
   assert.match(g.graph, /concat=n=\d+:v=1:a=1/);
   assert.match(g.graph, /zoompan=/);
   assert.match(g.graph, /hflip=enable=/);
   assert.match(g.graph, /sidechaincompress/);
-  assert.doesNotMatch(g.graph, /kinetic/);
+  assert.match(g.graph, /\[\d+:v\]overlay=x=0:y=0:eof_action=pass:format=auto:enable=/, 'the canvas layer is blended');
+  assert.ok(g.inputs.includes('pipe:0') && g.inputs.includes('rawvideo'), 'the canvas layer comes in on stdin');
 });
 
-test('ASS script: captions and text titles, times on the timeline', () => {
-  const p = project();
-  p.captions.push({id: 'c', assetId: 'b', srcStart: 0.5, srcEnd: 1.5, text: 'hello world'});
-  const ass = buildAss(p, {texts: [{id: 't', type: 'text', start: 1, end: 2, text: 'Hi {there}'}]});
-  assert.match(ass, /PlayResX: 640/);
-  assert.match(ass, /Dialogue: 0,0:00:00\.50,.*hello/);
-  assert.match(ass, /Dialogue: 2,0:00:01\.00,0:00:02\.00,Txt,.*Hi \(there\)/);
-});
-
-test('ffmpeg render: full export has the right length and streams; the motion graphic is reported as left out', {skip: !hasFfmpeg && 'ffmpeg not installed', timeout: 180_000}, async () => {
+test('ffmpeg render: full export has the right length and streams; only the Lottie animation is reported as left out', {skip: !hasFfmpeg && 'ffmpeg not installed', timeout: 180_000}, async () => {
   const p = project();
   const out = path.join(dir, 'out.mp4');
-  const r = await ffmpegRender(p, {output: out, dataDir: dir, lutDir: dir, tmpDir: dir, caps: {remotion: false, libass: false}});
+  const r = await ffmpegRender(p, {output: out, dataDir: dir, lutDir: dir, tmpDir: dir, caps: {remotion: false}});
   const pr = probe(out);
   assert.ok(Math.abs(Number(pr.format.duration) - projectDuration(p)) < 0.2, `${pr.format.duration} vs ${projectDuration(p)}`);
   const v = pr.streams.find((s: {codec_type: string}) => s.codec_type === 'video');
   assert.deepEqual([v.codec_name, v.width, v.height], ['h264', 640, 360]);
   assert.ok(pr.streams.some((s: {codec_type: string}) => s.codec_type === 'audio'));
-  assert.ok(r.omitted.some((x) => x.includes('kinetic')));
+  assert.ok(r.omitted.some((x) => x.includes('Lottie')));
+  assert.ok(!r.omitted.some((x) => x.includes('kinetic')));
 });
 
 test('ffmpeg render: a window and a single frame', {skip: !hasFfmpeg && 'ffmpeg not installed', timeout: 120_000}, async () => {
   const p = project();
   const out = path.join(dir, 'part.mp4');
-  await ffmpegRender(p, {output: out, start: 1.5, end: 3.5, dataDir: dir, lutDir: dir, tmpDir: dir, caps: {remotion: false, libass: false}});
+  await ffmpegRender(p, {output: out, start: 1.5, end: 3.5, dataDir: dir, lutDir: dir, tmpDir: dir, caps: {remotion: false}});
   assert.ok(Math.abs(Number(probe(out).format.duration) - 2) < 0.15);
   for (const t of [0, 2.2, projectDuration(p) - 0.05]) {
-    const jpg = await ffmpegStill(p, t, 0.5, {dataDir: dir, lutDir: dir, tmpDir: dir, caps: {remotion: false, libass: false}});
+    const jpg = await ffmpegStill(p, t, 0.5, {dataDir: dir, lutDir: dir, tmpDir: dir, caps: {remotion: false}});
     assert.ok(jpg.length > 500 && jpg[0] === 0xff && jpg[1] === 0xd8, `JPEG at ${t}`);
   }
 });

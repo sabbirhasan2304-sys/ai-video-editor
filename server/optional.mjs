@@ -1,10 +1,12 @@
 // Optional components: what is installed, and which feature needs which component.
 //
-// Studio needs only Node.js and ffmpeg. Everything below is optional, and the editor works without it:
-//   - Remotion (NOT MIT: free for individuals and companies of up to three people, paid above that) renders the
-//     motion-graphics templates. It lives in remotion/node_modules and is installed only by `npm run remotion:install`.
+// Studio needs only Node.js and ffmpeg. Graphics and captions are drawn by the built-in overlay renderer
+// (server/overlay, a canvas from the npm package @napi-rs/canvas, MIT). Everything below is optional:
+//   - Remotion (NOT MIT: free for individuals and companies of up to three people, paid above that) renders Lottie
+//     animations, the exact versions of a few effects, and (with STUDIO_GRAPHICS=remotion) all graphics. It lives in
+//     remotion/node_modules and is installed only by `npm run remotion:install`.
 //   - Python with a Whisper engine makes automatic captions. Without it, captions come from an imported SRT file.
-//   - An ffmpeg build with libass burns captions and text titles into the picture.
+//   - An ffmpeg build with drawtext prints timestamps on contact sheets.
 //
 // Plain JavaScript without dependencies so setup, doctor and the server can all use it.
 import fs from 'node:fs';
@@ -13,7 +15,6 @@ import path from 'node:path';
 export const REMOTION_ENABLE = 'npm run remotion:install, then restart Studio';
 export const REMOTION_LICENCE = 'Remotion is not MIT-licensed: it is free for individuals and companies of up to three people; larger companies need a paid licence (https://www.remotion.dev/docs/license).';
 export const WHISPER_ENABLE = 'install Python 3 and a Whisper engine (pip install faster-whisper, or mlx-whisper on Apple Silicon), then restart Studio';
-export const LIBASS_ENABLE = 'use an ffmpeg build with libass (most full builds have it; check with: ffmpeg -filters | grep ass)';
 
 /** Packages the optional renderer needs, relative to remotion/node_modules. */
 export const REMOTION_PACKAGES = ['remotion', '@remotion/renderer', '@remotion/bundler', '@remotion/player', '@remotion/lottie'];
@@ -43,20 +44,22 @@ export function remotionStatus(cfg) {
 /**
  * The feature table: which feature needs which optional component, and what happens without it.
  * README.md shows the same table (tests/optional.test.ts keeps them in step).
- * needs: 'ffmpeg' = only the required programs; otherwise the optional component.
- * @type {{feature: string, needs: 'ffmpeg' | 'remotion' | 'whisper' | 'libass' | 'drawtext', without: string}[]}
+ * needs: 'ffmpeg' = only the required programs and `npm install`; otherwise the optional component.
+ * @type {{feature: string, needs: 'ffmpeg' | 'remotion' | 'remotionGraphics' | 'whisper' | 'drawtext', without: string}[]}
  */
 export const FEATURES = [
   {feature: 'Import, cut, split, trim, reorder, undo, markers, transcript editing, silence removal, QA', needs: 'ffmpeg', without: '-'},
-  {feature: 'Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, captions, text titles, pictures, B-roll (LUTs are not shown)', needs: 'ffmpeg', without: '-'},
-  {feature: 'MP4 export: several clips, any order, speed and speed ramps, grade, LUTs, zooms, effects, fades, pictures, B-roll, logo, progress bar, music, ducking, loudness', needs: 'ffmpeg', without: '-'},
+  {feature: 'MP4 export: several clips, any order, speed and speed ramps, grade, LUTs, zooms, Ken Burns, effects, fades, B-roll, video picture-in-picture, logo, music, ducking, loudness', needs: 'ffmpeg', without: '-'},
+  {feature: 'Graphics in exports, drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, shapes (arrow, circle, underline, box, highlighter, tick, cross), counters (with Bengali digits), progress bar, subscribe button, picture-in-picture frames, stat / comment / post cards, icon badges, network, growth chart', needs: 'ffmpeg', without: '-'},
+  {feature: 'Captions burned into the picture, in all 19 caption styles (Bengali shaped correctly)', needs: 'ffmpeg', without: '-'},
+  {feature: 'Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs are not shown)', needs: 'ffmpeg', without: '-'},
   {feature: 'Agent "eyes": rendered frames, contact sheets, scopes, thumbnails', needs: 'ffmpeg', without: '-'},
-  {feature: 'Captions and text titles (title, lower third, text) burned into the picture', needs: 'libass', without: 'captions go into the MP4 as a subtitle track and an .srt file; text titles are left out and listed'},
   {feature: 'Timestamps printed on contact sheets', needs: 'drawtext', without: 'contact sheets have no labels'},
-  {feature: 'Motion-graphics templates: kinetic text, shapes, counters, Lottie, stat / comment / post cards, icon badges, network, growth chart, subscribe button', needs: 'remotion', without: 'shown as labelled boxes in the preview, left out of ffmpeg exports and listed'},
+  {feature: 'Lottie animations (After Effects / Bodymovin, LottieFiles)', needs: 'remotion', without: 'shown as a labelled box in the preview, left out of exports and listed'},
   {feature: 'Slide, wipe, zoom, whip and light-leak transitions; camera shake; the exact VHS look', needs: 'remotion', without: 'the ffmpeg renderer uses a fade from black, grain + RGB split for VHS, and leaves out shake; the export says so'},
-  {feature: 'The 10 newer caption styles (lectureBar, underline, gradient, shadow3d, reveal, bounce, duo, glass, tag, focus); picture-in-picture frames (rounded corners, border, shadow)', needs: 'remotion', without: 'ffmpeg exports draw those captions as the classic word highlight and pictures as plain rectangles'},
-  {feature: 'Frame-exact preview of everything; the "full (Remotion)" export engine', needs: 'remotion', without: 'the built-in preview and the ffmpeg renderer'},
+  {feature: 'The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture, pop / slide / rotation of video picture-in-picture', needs: 'remotion', without: 'the ffmpeg renderer draws glass panels without blur, the highlighter see-through, and video pictures with a fade; the export lists these'},
+  {feature: 'Frame-exact Remotion player in the editor', needs: 'remotion', without: 'the built-in preview'},
+  {feature: 'Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion)', needs: 'remotionGraphics', without: 'the built-in renderer draws them'},
   {feature: 'Storyboard workspace (a separate Remotion project you point STORYBOARD_DIR at)', needs: 'remotion', without: 'off; the Storyboard tab says how to turn it on'},
   {feature: 'Automatic captions (speech to text)', needs: 'whisper', without: 'import an SRT file (editor: Import SRT button; agents: the import_srt tool)'},
 ];
@@ -64,8 +67,8 @@ export const FEATURES = [
 export const COMPONENTS = {
   ffmpeg: {label: 'nothing extra (Node.js + ffmpeg)', enable: ''},
   remotion: {label: 'Remotion (optional, not MIT)', enable: REMOTION_ENABLE},
+  remotionGraphics: {label: 'Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion', enable: `${REMOTION_ENABLE}; set STUDIO_GRAPHICS=remotion`},
   whisper: {label: 'Python + a Whisper engine (optional)', enable: WHISPER_ENABLE},
-  libass: {label: 'ffmpeg built with libass (optional)', enable: LIBASS_ENABLE},
   drawtext: {label: 'ffmpeg built with freetype/drawtext (optional)', enable: 'use an ffmpeg build with freetype'},
 };
 

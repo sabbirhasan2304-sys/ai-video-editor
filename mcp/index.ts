@@ -56,17 +56,17 @@ Workflow: studio_overview → look (view_sheet / view_frame / get_transcript) �
 For parallel work split by responsibility and give each sub-agent its own agent name (cut, zoom, subs, color, brand, mix, motion, qa).
 Do cutting first (it moves timeline times), then zooms/overlays/audio/colour in parallel, then QA.
 Call \`library\` to see LUTs, sounds, effects, transitions, caption presets and saved presets.
-Optional components: call \`capabilities\` once. Without the optional Remotion renderer, motion-graphics overlays (kinetic, shape, counter, lottie, subscribe, stat, comment, post, icons, network, growth) are not drawn in frames or ffmpeg exports - prefer title, lowerThird, text, image and broll then. Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
+Optional components: call \`capabilities\` once. Every graphic and caption style is drawn by the built-in renderer (no Remotion needed) - only Lottie animations need the optional Remotion renderer. Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
   },
 );
 
-server.registerTool('capabilities', {description: 'What this Studio installation can do: renderer (ffmpeg, plus Remotion if installed), automatic captions (Whisper) or SRT import only, burned-in captions (libass), and the feature table saying which feature needs which optional component. Each unavailable item has one line on why and how to enable it.'}, async () => {
-  const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; libass: {available: boolean; enable: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
+server.registerTool('capabilities', {description: 'What this Studio installation can do: renderer (ffmpeg + the built-in graphics renderer, plus Remotion if installed), automatic captions (Whisper) or SRT import only, and the feature table saying which feature needs which optional component. Each unavailable item has one line on why and how to enable it.'}, async () => {
+  const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; graphics: {by: string; note: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
   return text({
     renderer: c.renderer,
     remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}`,
     automaticCaptions: c.whisper.available ? `available (${c.whisper.engines.join(', ')})` : `unavailable: ${c.whisper.reason}. Instead: ${c.whisper.fallback}`,
-    burnedInCaptions: c.libass.available ? 'available' : `unavailable: this ffmpeg has no libass; exports carry captions as a subtitle track`,
+    graphics: c.graphics.by === 'remotion' ? 'drawn by Remotion (STUDIO_GRAPHICS=remotion)' : `drawn by the built-in renderer (all graphics and caption styles; Lottie needs Remotion)${c.graphics.note ? `. ${c.graphics.note}` : ''}`,
     unavailableFeatures: c.features.filter((f) => !f.available).map((f) => `${f.feature} - needs ${f.needsLabel}; without it: ${f.without}`),
   });
 });
@@ -94,7 +94,7 @@ server.registerTool(
 server.registerTool(
   'view_frame',
   {
-    description: 'SEE one frame. mode=render shows what the export will look like (grade, zoom, captions, overlays; drawn by Remotion when installed, otherwise by the ffmpeg renderer, which does not draw motion-graphics overlays and needs libass for captions/text). mode=source shows the raw footage at that timeline time. Pass asset + time to look at raw source time of an asset.',
+    description: 'SEE one frame. mode=render shows what the export will look like (grade, zoom, captions, graphics; drawn by Remotion when installed, otherwise by the ffmpeg renderer with the built-in graphics renderer, which draws every overlay except Lottie). mode=source shows the raw footage at that timeline time. Pass asset + time to look at raw source time of an asset.',
     inputSchema: {time: z.number(), mode: z.enum(['render', 'source']).default('render'), asset: z.string().optional().describe('asset id: time becomes SOURCE seconds of that asset'), project, agent},
   },
   async ({time, mode, asset, project, agent: a}) => image('/api/frame' + qs({time, mode, asset, project, agent: a ?? DEFAULT_AGENT, scale: 0.5, width: 960}), `frame @ ${time}s (${asset ? 'source of ' + asset : mode})`),
@@ -157,7 +157,7 @@ CAPTIONS: add_caption{start,end,text} | update_caption{id,text?,words?:[{t0,t1,w
   caption presets: classic|karaoke|lime|stagger|minimal|box|outline|kinetic(one word at a time)|neon|lectureBar(board classes)|underline|gradient|shadow3d|reveal|bounce|duo|glass|tag(sticker tags)|focus
 OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} | delete_overlay{id}
   title{text,subtitle} | lowerThird{text,subtitle} | text{text,x,y,size,color,font,animation:none|fade|pop|slide|typewriter|words}
-  MOTION GRAPHICS - need the optional Remotion renderer (see capabilities); without it they are not drawn in frames or exports:
+  MOTION GRAPHICS - drawn by the built-in renderer (frames, preview and exports); only lottie needs the optional Remotion renderer:
   kinetic{text ("*word*" = accent colour, "\\n" = line break),x,y,size,rotation,font} – big stacked motion typography for hooks
   shape{shape:arrow|circle|underline|box|highlight|check|cross,x,y,w,h,rotation,color,stroke} – draws itself on; use to point at board text
   counter{from,to,prefix,suffix,text,x,y,size} | progress{size,color} (set start 0, end = duration) | subscribe{text,subtitle,x,y}
@@ -166,8 +166,8 @@ OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} |
   icons{items:[{label,icon:briefcase|user|book|users|heart|star|rocket|mic|camera|globe|trending|sparkles|target|lightbulb|play|home|graduation|building|tools, at (s after start)}],x,y,size,color} – glowing badges popping on each spoken word (lists of 2-4 things)
   network{text,subtitle,color,x,y (ring centre = the speaker's face),size (ring scale %)} – community orbit scene: speaker's face stays visible in a glowing ring, the rest darkens, people nodes orbit; 1.3-2 s; don't overlap a zoom ("community", "people", "network", "connect")
   growth{text,x,y,size,color} – growth line chart that draws upward ("opportunities", "results", "growth")
-  lottie{assetId,x,y,w}
-  Drawn by every renderer: title{text,subtitle} | lowerThird{text,subtitle} | text{...} (these three need libass when Remotion is absent) | image{assetId,x,y,w,radius,border,borderColor,shadow} (also video PiP) | broll{assetId,in,muted} | progress
+  lottie{assetId,x,y,w} – NEEDS the optional Remotion renderer; without it it is left out (see capabilities)
+  image{assetId,x,y,w,h,radius,border,borderColor,shadow,rotation,animation} (picture-in-picture; for a video asset: fade only, no rotation) | broll{assetId,in,muted}
 AUDIO: add_audio{clip:{assetId,start,in,out,volume,fadeIn,fadeOut,duck,lane:'music'|'sfx'}} | update_audio{id,patch} | delete_audio{id}  (library sounds: use add_sfx tool)
 OTHER: set_meta{name?,width?,height?,fps?} | set_brand{patch:{primary,secondary,text,font,logoAssetId,logoCorner}} | add_marker{time,label,kind:'note'|'chapter'} | delete_marker{id} | apply_preset{name: lecture|reel|square|ad|cinematic}
 Fonts: Hind Siliguri, Anek Bangla, Baloo Da 2, Noto Sans Bengali, Noto Serif Bengali, Tiro Bangla, Galada, Mina, Atma, Inter, Bebas Neue, Anton, Montserrat, Poppins, Oswald, Fraunces, Permanent Marker (Latin fonts fall back to Hind Siliguri for Bengali).`;
@@ -230,7 +230,7 @@ server.registerTool(
 server.registerTool('chapters', {description: 'YouTube chapter list from chapter markers (add them with edit → add_marker kind "chapter").', inputSchema: {project}}, async ({project}) => text(await api('GET', '/api/chapters' + qs({project}))));
 server.registerTool(
   'thumbnail',
-  {description: 'Render a thumbnail JPG from the frame at `time` with a big title (kinetic with Remotion, plain text with the ffmpeg renderer; "*word*" accents need Remotion). Returns the file path; look at it with view_frame-like judgement before delivering.', inputSchema: {time: z.number(), title: z.string().optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().optional(), font: z.string().optional(), project, agent}},
+  {description: 'Render a thumbnail JPG from the frame at `time` with a big title (kinetic typography; "*word*" = accent colour). Returns the file path; look at it with view_frame-like judgement before delivering.', inputSchema: {time: z.number(), title: z.string().optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().optional(), font: z.string().optional(), project, agent}},
   async (args) => text(await api('POST', '/api/thumbnail', {...args, agent: args.agent ?? 'brand'})),
 );
 server.registerTool(

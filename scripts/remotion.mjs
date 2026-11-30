@@ -3,8 +3,8 @@
 //   npm run remotion:install   install it into remotion/node_modules (versions pinned in remotion/package.json)
 //   npm run remotion:remove    delete remotion/node_modules again
 //   npm run remotion:status    say whether it is installed
-// Studio works without it (ffmpeg renderer, built-in preview). Remotion adds the motion-graphics templates, exact
-// transitions and a frame-exact preview. Remotion is NOT MIT-licensed - read the licence before you install it.
+// Studio works without it (ffmpeg renderer, built-in graphics renderer, built-in preview). Remotion adds Lottie
+// animations, exact transitions, a frame-exact preview and the "full (Remotion)" export engine. Remotion is NOT MIT-licensed - read the licence before you install it.
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,7 +45,7 @@ if (cmd === 'remove') {
   fs.rmSync(path.join(dir, 'node_modules'), {recursive: true, force: true});
   // the headless browser Remotion downloads on first render
   fs.rmSync(path.join(ROOT, 'node_modules', '.remotion'), {recursive: true, force: true});
-  console.log('Removed remotion/node_modules. Restart Studio: it now uses the ffmpeg renderer and the built-in preview only.');
+  console.log('Removed remotion/node_modules. Restart Studio: it now uses the ffmpeg renderer, the built-in graphics renderer and the built-in preview only.');
   process.exit(0);
 }
 

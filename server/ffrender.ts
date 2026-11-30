@@ -1,16 +1,16 @@
 // The ffmpeg renderer: the default export engine and the source of rendered frames for agents.
-// It needs nothing but ffmpeg.
+// It needs nothing but ffmpeg (and the npm packages that `npm install` brings).
 //
 // One ffmpeg run renders any timeline window:
 //   main track   - pieces of footage (any number of clips, any order, constant speed, speed ramps in short steps,
 //                  per-clip grade and LUT) are cut from their sources and joined with the concat filter;
 //   timeline     - zooms / punch-in / Ken Burns (zoompan from a supersampled frame), dips and flashes, effects,
-//                  vignette, picture-in-picture images and videos, B-roll, progress bars, logo;
-//   text         - captions and text titles through libass, when this ffmpeg has it; otherwise the captions go into
-//                  the file as a subtitle track and the titles are listed as left out;
-//   motion graphics (kinetic text, shapes, Lottie, cards...) are drawn only by the optional Remotion renderer. When it
-//                  is installed they are rendered by Remotion just for the seconds they are on screen and laid over
-//                  the picture; when it is not, they are left out and listed in the plan.
+//                  vignette, video picture-in-picture, B-roll, logo;
+//   graphics     - titles, lower thirds, text, kinetic type, shapes, counters, progress bar, subscribe button, cards,
+//                  picture-in-picture frames and every caption style are drawn by the built-in overlay renderer
+//                  (server/overlay: a canvas, no browser) and piped into ffmpeg as raw RGBA frames on stdin;
+//                  with STUDIO_GRAPHICS=remotion and the optional Remotion renderer installed, Remotion draws the
+//                  graphics instead (the canvas then draws only the captions). Lottie always needs Remotion.
 //   audio        - voice (or the enhanced voice), music and sound effects with fades, ducking and loudness.
 //
 // planFfmpeg() says in advance exactly what the result will leave out or approximate, so the UI, the MCP tools and
@@ -18,25 +18,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
-import type {Asset, CaptionStyle, Overlay, Project} from '../shared/types';
-import {capSrcToTl, layoutSegments, mergeGrade, placedCaptions, placedZooms, projectDuration, segLocalToSrc, speedOf, type PlacedSegment} from '../shared/timeline';
-import {FFMPEG, hasFilter} from './media';
-import {config, ROOT as root} from './config.mjs';
+import type {Writable} from 'node:stream';
+import type {Asset, Overlay, Project} from '../shared/types';
+import {layoutSegments, mergeGrade, placedCaptions, placedZooms, projectDuration, segLocalToSrc, speedOf, type PlacedSegment} from '../shared/timeline';
+import {FFMPEG} from './media';
+import {config} from './config.mjs';
+import {OverlayLayer, REMOTION_ONLY_TYPES, isVideoPip, pipMaskPng} from './overlay';
+import {pipBox} from '../shared/overlay/graphics';
 
 // ---------------------------------------------------------------- what the renderer can do
-/** Graphics that only the Remotion renderer can draw. */
-export const MOTION_GRAPHICS = new Set<Overlay['type']>(['kinetic', 'shape', 'counter', 'lottie', 'subscribe', 'stat', 'comment', 'post', 'icons', 'network', 'growth']);
-/** Graphics the ffmpeg renderer draws with libass. */
-export const TEXT_GRAPHICS = new Set<Overlay['type']>(['title', 'lowerThird', 'text']);
-/** Caption presets libass draws faithfully; the others are drawn as the classic word highlight. */
-const ASS_CAPTION_PRESETS = new Set(['classic', 'karaoke', 'lime', 'stagger', 'minimal', 'box', 'outline', 'kinetic', 'neon']);
 const EXACT_TRANSITIONS = new Set(['none', 'dip', 'flash']);
 
 export interface FfCaps {
-  /** optional Remotion renderer installed and on: motion graphics are rendered by it and laid over the picture */
+  /** the optional Remotion renderer is installed and switched on (it renders Lottie; with graphics='remotion' all graphics) */
   remotion: boolean;
-  /** this ffmpeg has libass: captions and text titles are burned in */
-  libass: boolean;
+  /** who draws graphics: the built-in canvas renderer (default) or Remotion (STUDIO_GRAPHICS=remotion, needs Remotion) */
+  graphics?: 'builtin' | 'remotion';
 }
 
 export interface FfPlan {
@@ -45,33 +42,33 @@ export interface FfPlan {
   /** things the result will contain in a simpler form */
   approximated: string[];
   /** how captions come out */
-  captions: 'burned in' | 'subtitle track' | 'none';
+  captions: 'burned in' | 'none';
   /** who draws the graphics */
-  graphics: 'remotion' | 'ffmpeg';
+  graphics: 'builtin' | 'remotion';
 }
 
 const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+
+/** Who really draws the graphics: Remotion only when it was asked for and is available. */
+export const graphicsBy = (caps: FfCaps): 'builtin' | 'remotion' => (caps.graphics === 'remotion' && caps.remotion ? 'remotion' : 'builtin');
 
 /** What the ffmpeg renderer will leave out or approximate for this project. Pure, fast. */
 export function planFfmpeg(p: Project, caps: FfCaps): FfPlan {
   const omitted: string[] = [];
   const approximated: string[] = [];
   const segs = layoutSegments(p);
-  const motion = p.overlays.filter((o) => MOTION_GRAPHICS.has(o.type));
-  const texts = p.overlays.filter((o) => TEXT_GRAPHICS.has(o.type));
-  const graphics = caps.remotion ? 'remotion' : 'ffmpeg';
-  if (!caps.remotion) {
-    if (motion.length) omitted.push(`${plural(motion.length, 'motion graphic')} (${[...new Set(motion.map((o) => o.type))].join(', ')}): they need the optional Remotion renderer`);
-    if (texts.length && !caps.libass) omitted.push(`${plural(texts.length, 'text title')} (${[...new Set(texts.map((o) => o.type))].join(', ')}): this ffmpeg has no libass`);
-    if (texts.some((o) => o.animation === 'typewriter' || o.animation === 'words')) approximated.push('typewriter / word-by-word text animations are shown as a fade');
-    if (p.overlays.some((o) => o.type === 'image')) approximated.push('picture-in-picture frames (rounded corners, border, shadow) are not drawn');
+  const graphics = graphicsBy(caps);
+  // graphics are drawn on a separate layer (by either renderer): it cannot blur or multiply the picture under it
+  if (p.overlays.some((o) => o.type === 'shape' && o.shape === 'highlight')) approximated.push('highlighter: drawn see-through instead of multiplied into the picture');
+  const glass = [p.overlays.some((o) => o.type === 'stat') && 'stat cards', p.overlays.some((o) => o.type === 'growth') && 'growth charts', p.captionStyle.enabled && p.captions.length && p.captionStyle.preset === 'glass' && 'glass captions'].filter(Boolean);
+  if (glass.length) approximated.push(`${glass.join(', ')}: the glass panel does not blur the picture behind it`);
+  if (graphics === 'builtin') {
+    const lottie = p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type));
+    if (lottie.length && !caps.remotion) omitted.push(`${plural(lottie.length, 'Lottie animation')}: Lottie needs the optional Remotion renderer`);
+    const vp = p.overlays.filter((o) => isVideoPip(p, o) && ((o.animation && o.animation !== 'fade' && o.animation !== 'none') || o.rotation));
+    if (vp.length) approximated.push(`${plural(vp.length, 'video picture-in-picture')}: pop / slide shown as a fade, rotation not applied`);
   }
-  let captions: FfPlan['captions'] = 'none';
-  if (p.captionStyle.enabled && p.captions.length) {
-    captions = caps.libass ? 'burned in' : 'subtitle track';
-    if (!caps.libass) approximated.push('captions are added as a subtitle track and an .srt file, not burned into the picture (this ffmpeg has no libass)');
-    else if (!ASS_CAPTION_PRESETS.has(p.captionStyle.preset ?? 'classic')) approximated.push(`caption style "${p.captionStyle.preset}" is drawn as the classic word highlight`);
-  }
+  const captions: FfPlan['captions'] = p.captionStyle.enabled && p.captions.length ? 'burned in' : 'none';
   const tr = [...new Set(segs.filter((s, i) => s.transition.duration > 0 && !EXACT_TRANSITIONS.has(s.transition.type) && !(i === 0 && s.transition.type === 'fade')).map((s) => s.transition.type))];
   if (tr.length) approximated.push(`${tr.join(', ')} transition${tr.length > 1 ? 's' : ''} → fade from black`);
   const fx = new Set(segs.flatMap((s) => (s.effects ?? []).map((e) => e.type)));
@@ -88,149 +85,7 @@ const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 const fpath = (f: string) => f.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 const hex = (c: string | undefined, fallback: string) => (/^#[0-9a-f]{6}$/i.test(c ?? '') ? c! : fallback).replace('#', '0x');
 
-/** ASS colour from #rrggbb / rgba() */
-function assColor(c: string, alpha = 0): string {
-  let r = 255,
-    g = 255,
-    b = 255,
-    a = alpha;
-  const m = c.match(/^#([0-9a-f]{6})$/i);
-  if (m) {
-    r = parseInt(m[1].slice(0, 2), 16);
-    g = parseInt(m[1].slice(2, 4), 16);
-    b = parseInt(m[1].slice(4, 6), 16);
-  } else {
-    const k = c.match(/rgba?\(([^)]+)\)/);
-    if (k) {
-      const parts = k[1].split(',').map((x) => parseFloat(x));
-      [r, g, b] = parts;
-      if (parts[3] !== undefined) a = Math.round((1 - parts[3]) * 255);
-    }
-  }
-  const h = (v: number) => Math.round(v).toString(16).padStart(2, '0').toUpperCase();
-  return `&H${h(a)}${h(b)}${h(g)}${h(r)}`;
-}
-const assTime = (t: number) => {
-  const cs = Math.max(0, Math.round(t * 100));
-  const h = Math.floor(cs / 360000);
-  const m = Math.floor((cs % 360000) / 6000);
-  const s = Math.floor((cs % 6000) / 100);
-  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
-};
-const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/{/g, '(').replace(/}/g, ')').replace(/\n/g, '\\N');
-
-/** Families shipped as TTF (devDependency @expo-google-fonts) that libass can use. */
-const TTF_FAMILIES = ['Hind Siliguri', 'Anek Bangla', 'Baloo Da 2', 'Noto Sans Bengali', 'Anton', 'Bebas Neue'];
-const assFont = (f?: string) => (f && TTF_FAMILIES.includes(f) ? f : 'Hind Siliguri');
-
-function spread(text: string, s: number, e: number) {
-  const parts = text.split(/\s+/).filter(Boolean);
-  const d = (e - s) / Math.max(1, parts.length);
-  return parts.map((w, i) => ({w, t0: s + i * d, t1: s + (i + 1) * d}));
-}
-
-/**
- * Captions and text titles as an ASS subtitle script for libass. Times are relative to `offset` (the window start).
- * Word-timed caption presets become one event per word interval with the current word coloured.
- */
-export function buildAss(p: Project, opts: {offset?: number; captions?: boolean; texts?: Overlay[]} = {}): string {
-  const A = opts.offset ?? 0;
-  const st: CaptionStyle = p.captionStyle;
-  const u = Math.min(p.width, p.height) / 1080;
-  const preset = st.preset ?? 'classic';
-  const font = assFont(st.font);
-  const bold = (st.weight ?? 800) >= 600 ? -1 : 0;
-  let size = st.size * u * 1.55; // ASS font size ≈ 1.55 × CSS px for these fonts
-  if (preset === 'kinetic') size *= 1.8;
-  if (preset === 'minimal') size *= 0.75;
-  const box = !!st.background && (preset === 'classic' || preset === 'karaoke');
-  const outline = box ? 10 * u : preset === 'outline' ? Math.max(6, st.stroke) * u : st.stroke ? st.stroke * u : 2.5 * u;
-  const primary = preset === 'lime' ? '#e8ff6a' : st.color;
-  const outlineCol = box ? assColor(st.background) : '&H00000000';
-  const margin = Math.round(((1 - st.maxWidth) / 2) * p.width);
-  const b = p.brand;
-  const header = [
-    '[Script Info]',
-    'ScriptType: v4.00+',
-    `PlayResX: ${p.width}`,
-    `PlayResY: ${p.height}`,
-    'WrapStyle: 0',
-    'ScaledBorderAndShadow: yes',
-    '',
-    '[V4+ Styles]',
-    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Cap,${font},${n(size)},${assColor(primary)},${assColor(st.highlight)},${outlineCol},${box ? outlineCol : '&H96000000'},${bold},0,0,0,100,100,0,0,${box ? 3 : 1},${n(outline)},${box ? 0 : n(2 * u)},5,${margin},${margin},0,1`,
-    `Style: Txt,${assFont(b.font)},${n(72 * u * 1.55)},${assColor(b.text)},${assColor(b.secondary)},&H64000000,&H96000000,-1,0,0,0,100,100,0,0,1,${n(1.5 * u)},${n(4 * u)},5,0,0,0,1`,
-    `Style: LT1,${assFont(b.font)},${n(46 * u * 1.55)},${assColor(b.text)},${assColor(b.secondary)},${assColor(b.primary)},${assColor(b.primary)},-1,0,0,0,100,100,0,0,3,${n(14 * u)},0,1,0,0,0,1`,
-    `Style: LT2,${assFont(b.font)},${n(30 * u * 1.55)},&H00FFFFFF,&H00FFFFFF,&H40000000,&H40000000,0,0,0,0,100,100,0,0,3,${n(9 * u)},0,7,0,0,0,1`,
-    '',
-    '[Events]',
-    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-  ];
-  const lines: string[] = [];
-  const ev = (layer: number, a: number, e: number, style: string, text: string) => {
-    if (e - A <= 0) return;
-    lines.push(`Dialogue: ${layer},${assTime(a - A)},${assTime(e - A)},${style},,0,0,0,,${text}`);
-  };
-
-  // ---- text titles
-  for (const o of opts.texts ?? []) {
-    const fade = o.animation === 'none' ? '' : o.animation === 'pop' ? '\\fscx60\\fscy60\\t(0,250,\\fscx100\\fscy100)\\fad(120,300)' : '\\fad(300,300)';
-    const txt = esc(o.text ?? '');
-    const fn = o.font ? `\\fn${assFont(o.font)}` : '';
-    if (o.type === 'title') {
-      const y = Math.round(p.height / 2 - (o.subtitle ? 40 * u : 0));
-      ev(2, o.start, o.end, 'Txt', `{\\an5\\pos(${Math.round(p.width / 2)},${y})\\fs${n((o.size ?? 96) * u * 1.55)}\\bord0\\shad0${fn}${fade}}${txt}`);
-      if (o.subtitle) ev(2, o.start, o.end, 'Txt', `{\\an5\\pos(${Math.round(p.width / 2)},${Math.round(y + ((o.size ?? 96) * 0.7 + 44) * u)})\\fs${n(44 * u * 1.55)}\\c${assColor(b.secondary)}\\bord0\\shad0${fade}}${esc(o.subtitle)}`);
-    } else if (o.type === 'lowerThird') {
-      const portrait = p.height > p.width;
-      const x = Math.round(98 * u);
-      const y = Math.round(portrait ? p.height * 0.1 + 60 * u : p.height - 150 * u - (o.subtitle ? 50 * u : 0));
-      ev(2, o.start, o.end, 'LT1', `{\\an1\\pos(${x},${y})\\fs${n((o.size ?? 46) * u * 1.55)}${fn}${fade}}${txt}`);
-      if (o.subtitle) ev(2, o.start, o.end, 'LT2', `{\\an7\\pos(${x},${Math.round(y + 16 * u)})${fade}}${esc(o.subtitle)}`);
-    } else {
-      const col = o.color ? `\\c${assColor(o.color)}` : '';
-      ev(2, o.start, o.end, 'Txt', `{\\an5\\pos(${Math.round((o.x ?? 0.5) * p.width)},${Math.round((o.y ?? 0.2) * p.height)})\\fs${n((o.size ?? 72) * u * 1.55)}${o.rotation ? `\\frz${n(-o.rotation)}` : ''}${col}${fn}${fade}}${txt}`);
-    }
-  }
-
-  // ---- captions
-  if (opts.captions !== false && st.enabled) {
-    const x = Math.round(p.width / 2);
-    const y = Math.round(st.y * p.height);
-    const anim = st.animation === 'pop' ? '\\fscx85\\fscy85\\t(0,140,\\fscx100\\fscy100)' : st.animation === 'fade' ? '\\fad(150,0)' : '';
-    const hl = assColor(preset === 'box' ? '#000000' : st.highlight);
-    const up = (s: string) => (st.uppercase || preset === 'outline' ? s.toUpperCase() : s);
-    for (const c of placedCaptions(p)) {
-      if (c.end <= A) continue;
-      const ws = (c.words?.length ? c.words : spread(c.text, c.srcStart, c.srcEnd)).map((w) => ({w: up(w.w), a: Math.max(c.start, capSrcToTl(c, w.t0)), b: Math.min(c.end, capSrcToTl(c, w.t1))}));
-      const head = `{\\an5\\pos(${x},${y})${anim}}`;
-      if (preset === 'minimal') {
-        ev(0, c.start, c.end, 'Cap', `${head}${esc(up(c.text))}`);
-        continue;
-      }
-      // one event per word interval (first word event starts at the caption start)
-      for (let i = 0; i < ws.length; i++) {
-        const a = i === 0 ? c.start : ws[i].a;
-        const e = i === ws.length - 1 ? c.end : ws[i + 1].a;
-        if (e <= a) continue;
-        let text: string;
-        if (preset === 'kinetic') text = `{\\an5\\pos(${x},${y})\\fscx60\\fscy60\\t(0,120,\\fscx100\\fscy100)${i % 3 === 1 ? `\\c${hl}` : ''}}${esc(ws[i].w)}`;
-        else if (preset === 'stagger') text = head.replace(anim, '') + ws.slice(0, i + 1).map((w, k) => (k === i ? `{\\c${hl}}${esc(w.w)}{\\c${assColor(primary)}}` : esc(w.w))).join(' ');
-        else if (preset === 'karaoke') text = head + ws.map((w, k) => (k <= i ? `{\\c${hl}}${esc(w.w)}` : `{\\c${assColor(primary)}}${esc(w.w)}`)).join(' ');
-        else if (preset === 'box') text = head + ws.map((w, k) => (k === i ? `{\\3c${assColor(st.highlight)}\\bord${n(8 * u)}\\c${hl}}${esc(w.w)}{\\3c&H00000000\\bord${n(outline)}\\c${assColor(primary)}}` : esc(w.w))).join(' ');
-        else if (preset === 'neon') text = `{\\an5\\pos(${x},${y})\\3c${assColor(st.highlight)}\\bord${n(4 * u)}\\blur${n(6 * u)}}` + ws.map((w, k) => (k === i ? `{\\c&H00FFFFFF&}${esc(w.w)}{\\c${assColor(primary)}}` : esc(w.w))).join(' ');
-        else text = head + ws.map((w, k) => (k === i ? `{\\c${hl}}${esc(w.w)}{\\c${assColor(primary)}}` : esc(w.w))).join(' ');
-        // the pop/fade animation only on the first word of a line
-        if (i > 0 && anim) text = text.replace(anim, '');
-        ev(0, a, e, 'Cap', text);
-      }
-    }
-  }
-  return [...header, ...lines].join('\n') + '\n';
-}
-
-/** Captions of the window as SRT (used when libass is missing: soft subtitle track + sidecar file). */
+/** Captions of the window as SRT. */
 export function buildSrt(p: Project, from = 0, to = Infinity): string {
   const ts = (t: number) => new Date(Math.max(0, t) * 1000).toISOString().slice(11, 23).replace('.', ',');
   return placedCaptions(p)
@@ -315,12 +170,13 @@ function runsOf(p: Project, pieces: Piece[]): Run[] {
 // ---------------------------------------------------------------- graph
 export interface GraphFiles {
   lutDir: string;
-  fontsDir: string;
-  assFile?: string;
-  srtFile?: string;
   logo?: string;
-  /** transparent motion-graphics clips from Remotion, times relative to the window start */
+  /** transparent graphics clips from the optional Remotion renderer (Lottie, or all graphics with STUDIO_GRAPHICS=remotion), times relative to the window start */
   gfx: {file: string; start: number; end: number}[];
+  /** the built-in overlay layer arrives as raw RGBA frames on stdin; ffmpeg blends it inside these timeline intervals */
+  canvas?: {intervals: {a: number; b: number}[]};
+  /** rounded-corner masks (PNG) of video picture-in-picture overlays, by overlay id */
+  pipMasks?: Map<string, string>;
 }
 
 /** Build the ffmpeg inputs and filter graph for the timeline window [A, B). */
@@ -475,12 +331,25 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
     vl = next;
   };
   const fadeAlpha = (d: number, anim?: string) => (anim === 'none' ? '' : `,fade=t=in:st=0:d=${n(Math.min(0.3, d / 3))}:alpha=1,fade=t=out:st=${n(Math.max(0, d - 0.3))}:d=${n(Math.min(0.3, d / 3))}:alpha=1`);
+  /** fade in/out of a `full`-second overlay, for a stream that starts `cut` seconds into it and lasts `d` */
+  const fadeAlphaWindow = (full: number, cut: number, d: number, anim?: string) => {
+    if (anim === 'none') return '';
+    const k = Math.min(0.3, full / 3);
+    const parts: string[] = [];
+    if (cut < k) parts.push(`fade=t=in:st=${n(-cut)}:d=${n(k)}:alpha=1`);
+    const outAt = full - 0.3 - cut;
+    if (outAt < d) parts.push(`fade=t=out:st=${n(Math.max(0, outAt))}:d=${n(k)}:alpha=1`);
+    return parts.length ? `,${parts.join(',')}` : '';
+  };
   const inWindow = (o: Overlay) => o.end > A && o.start < B;
   const extraAudio: string[] = [];
 
-  // ---- pictures and B-roll (drawn by ffmpeg unless Remotion draws all graphics)
-  if (!opts.caps.remotion) {
-    for (const o of p.overlays.filter((x) => (x.type === 'broll' || x.type === 'image') && inWindow(x))) {
+  const byRemotion = graphicsBy(opts.caps) === 'remotion';
+  // ---- B-roll and video picture-in-picture (pictures, and the frames of video pictures, are on the canvas layer)
+  if (!byRemotion) {
+    // B-roll first, then video pictures: a picture-in-picture stays on top of B-roll, under its canvas frame
+    const media = p.overlays.filter((x) => (x.type === 'broll' || isVideoPip(p, x)) && inWindow(x)).sort((x, y) => (x.type === 'broll' ? 0 : 1) - (y.type === 'broll' ? 0 : 1));
+    for (const o of media) {
       const asset = p.assets.find((x) => x.id === o.assetId);
       if (!asset || asset.kind === 'audio' || asset.kind === 'lottie') continue;
       const cut = Math.max(0, A - o.start); // seconds of the overlay before the window
@@ -488,54 +357,57 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
       const full = o.end - o.start;
       const i = asset.kind === 'image' ? add('-loop', '1', '-framerate', String(FPS), '-t', n(full), '-i', asset.path) : add('-ss', n((o.in ?? 0) + cut), '-t', n(d + 0.2), '-i', asset.path);
       const trimImg = asset.kind === 'image' ? `,trim=start=${n(cut)},setpts=PTS-STARTPTS` : '';
-      let size: string;
-      if (o.type === 'broll') size = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
-      else {
-        const pw = even((o.w ?? 0.3) * W);
-        size = o.h ? `scale=${pw}:${even(o.h * H)}:force_original_aspect_ratio=increase,crop=${pw}:${even(o.h * H)}` : `scale=${pw}:-2`;
-      }
       const label = `pic${i}`;
-      // fades are computed on the full overlay, then the part before the window is dropped
-      graph.push(`[${i}:v]fps=${FPS},${size},setsar=1,format=rgba${asset.kind === 'image' ? fadeAlpha(full, o.animation ?? 'fade') + trimImg : fadeAlpha(d, o.animation ?? 'fade')},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
-      if (o.type === 'broll') over(label, '0', '0', o.start, o.end);
-      else over(label, `${n((o.x ?? 0.5) * W)}-w/2`, `${n((o.y ?? 0.5) * H)}-h/2`, o.start, o.end);
+      if (o.type === 'broll') {
+        const size = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+        // fades are computed on the full overlay, then the part before the window is dropped
+        graph.push(`[${i}:v]fps=${FPS}:start_time=0,${size},setsar=1,format=rgba${asset.kind === 'image' ? fadeAlpha(full, o.animation ?? 'fade') + trimImg : fadeAlphaWindow(full, cut, d, o.animation ?? 'fade')},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
+        over(label, '0', '0', o.start, o.end);
+      } else {
+        const b = pipBox(o, W, H, u, {width: asset.width, height: asset.height});
+        const pw = even(b.w);
+        const ph = even(b.h);
+        const mask = files.pipMasks?.get(o.id);
+        let v = `[${i}:v]fps=${FPS}:start_time=0,scale=${pw}:${ph}:force_original_aspect_ratio=increase,crop=${pw}:${ph},setsar=1,format=rgba`;
+        if (mask) {
+          const mi = add('-loop', '1', '-framerate', String(FPS), '-t', n(d + 0.2), '-i', mask);
+          graph.push(`[${mi}:v]format=gray,scale=${pw}:${ph}[pm${i}]`);
+          v = `${v}[pv${i}];[pv${i}][pm${i}]alphamerge`;
+        }
+        graph.push(`${v}${fadeAlphaWindow(full, cut, d, o.animation === 'none' ? 'none' : 'fade')},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
+        over(label, n(b.x), n(b.y), o.start, o.end);
+      }
       if (withAudio && asset.kind === 'video' && asset.hasAudio && o.muted === false) {
         graph.push(`[${i}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:${n(d)},adelay=${Math.round(Math.max(0, T(o.start)) * 1000)}:all=1[bra${i}]`);
         extraAudio.push(`[bra${i}]`);
       }
     }
   }
-  // ---- graphics from the optional Remotion renderer
+  // ---- graphics from the optional Remotion renderer (all graphics with STUDIO_GRAPHICS=remotion, else only Lottie)
   for (const g of files.gfx) {
     const i = add('-itsoffset', n(g.start), '-i', g.file);
     over(`${i}:v`, '0', '0', g.start + A, g.end + A);
   }
-  // ---- progress bars
-  for (const o of p.overlays.filter((x) => x.type === 'progress' && inWindow(x))) {
-    const bh = Math.max(2, Math.round((o.size ?? 10) * u));
-    const top = (o.y ?? 1) < 0.5;
-    const i = add('-f', 'lavfi', '-i', `color=c=${hex(o.color ?? p.brand.secondary, '#ffd400')}:s=${W}x${bh}:r=${FPS}:d=${n(D)}`);
-    const yb = top ? 0 : H - bh;
-    const nl = `pb${i}`;
-    graph.push(`[${vl}]drawbox=x=0:y=${yb}:w=iw:h=${bh}:color=white@0.18:t=fill:enable='between(t,${n(T(o.start))},${n(T(o.end))})'[pbg${i}];[pbg${i}][${i}:v]overlay=x='-w+w*clip((t-${n(T(o.start))})/${n(o.end - o.start)},0,1)':y=${yb}:enable='between(t,${n(T(o.start))},${n(T(o.end))})':shortest=1[${nl}]`);
-    vl = nl;
-  }
-  // ---- title cards: a brand-coloured background under the libass title text
-  if (!opts.caps.remotion && opts.caps.libass) {
-    for (const o of p.overlays.filter((x) => x.type === 'title' && inWindow(x))) {
-      const full = o.end - o.start;
-      const i = add('-f', 'lavfi', '-i', `color=c=${hex(p.brand.primary, '#1f6feb')}:s=${W}x${H}:r=${FPS}:d=${n(full)}`);
-      graph.push(`[${i}:v]format=rgba${fadeAlpha(full, o.animation ?? 'pop')},trim=start=${n(Math.max(0, A - o.start))},setpts=PTS-STARTPTS+${n(Math.max(0, T(o.start)))}/TB[tc${i}]`);
-      over(`tc${i}`, '0', '0', o.start, o.end);
+  // ---- progress bars (when Remotion draws the graphics: its overlay layer leaves them to ffmpeg)
+  if (byRemotion) {
+    for (const o of p.overlays.filter((x) => x.type === 'progress' && inWindow(x))) {
+      const bh = Math.max(2, Math.round((o.size ?? 10) * u));
+      const top = (o.y ?? 1) < 0.5;
+      const i = add('-f', 'lavfi', '-i', `color=c=${hex(o.color ?? p.brand.secondary, '#ffd400')}:s=${W}x${bh}:r=${FPS}:d=${n(D)}`);
+      const yb = top ? 0 : H - bh;
+      const nl = `pb${i}`;
+      graph.push(`[${vl}]drawbox=x=0:y=${yb}:w=iw:h=${bh}:color=white@0.18:t=fill:enable='between(t,${n(T(o.start))},${n(T(o.end))})'[pbg${i}];[pbg${i}][${i}:v]overlay=x='-w+w*clip((t-${n(T(o.start))})/${n(o.end - o.start)},0,1)':y=${yb}:enable='between(t,${n(T(o.start))},${n(T(o.end))})':shortest=1[${nl}]`);
+      vl = nl;
     }
   }
-  // ---- captions and text titles (libass)
-  if (files.assFile) {
-    // the script uses timeline times: shift the window to timeline time for libass, so animations that started
-    // before the window (fades, pops) are at the right point instead of restarting at the window start
-    const shift = A > 0 ? [`setpts=PTS+${n(A)}/TB`, `setpts=PTS-${n(A)}/TB`] : ['', ''];
-    graph.push(`[${vl}]${shift[0] ? `${shift[0]},` : ''}ass='${fpath(files.assFile)}':fontsdir='${fpath(files.fontsDir)}':shaping=complex${shift[1] ? `,${shift[1]}` : ''}[ass]`);
-    vl = 'ass';
+  // ---- the built-in overlay layer: raw RGBA frames on stdin, one per output frame from the window start
+  if (files.canvas && files.canvas.intervals.length) {
+    const i = add('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(FPS), '-i', 'pipe:0');
+    const iv = files.canvas.intervals;
+    const en = iv.length <= 200 ? `:enable='${iv.map((x) => `between(t,${n(T(x.a) - 0.5 / FPS)},${n(T(x.b))})`).join('+')}'` : '';
+    const next = `cv${i}`;
+    graph.push(`[${vl}][${i}:v]overlay=x=0:y=0:eof_action=pass:format=auto${en}[${next}]`);
+    vl = next;
   }
   // ---- logo
   if (files.logo && p.brand.logoCorner !== 'none') {
@@ -633,8 +505,9 @@ function filterScriptArgs(file: string): string[] {
   return ffMajor >= 7 ? ['-/filter_complex', file] : ['-filter_complex_script', file];
 }
 
-export function ffCaps(remotion: boolean): FfCaps {
-  return {remotion, libass: hasFilter('ass')};
+/** The capabilities of this installation: is Remotion available, and who should draw the graphics. */
+export function ffCaps(remotion: boolean, graphics: 'builtin' | 'remotion' = config.graphics): FfCaps {
+  return {remotion, graphics};
 }
 
 export interface FfRenderOptions {
@@ -650,13 +523,37 @@ export interface FfRenderOptions {
   /** scratch folder (default: STUDIO_TMP) */
   tmpDir?: string;
   caps: FfCaps;
-  /** renders the motion graphics of a window with Remotion (only called when caps.remotion) */
+  /** renders overlays of a window with Remotion (only called when caps.remotion; gets a project holding only the overlays it should draw) */
   gfx?: (p: Project, dir: string, items: {a: number; b: number}[], from: number, to: number, onProgress: (k: number) => void) => Promise<{file: string; start: number; end: number}[]>;
+}
+
+/** Write the overlay layer's frames to ffmpeg's stdin, waiting when the pipe is full. Stops quietly if ffmpeg closes it. */
+async function feedFrames(layer: OverlayLayer, count: number, stdin: Writable, onFrame: (i: number) => void): Promise<void> {
+  let closed = false;
+  stdin.on('error', () => (closed = true));
+  stdin.on('close', () => (closed = true));
+  for (let i = 0; i < count && !closed; i++) {
+    const ok = stdin.write(layer.frame(i));
+    onFrame(i);
+    if (!ok && !closed) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          stdin.off('drain', done);
+          stdin.off('close', done);
+          resolve();
+        };
+        stdin.once('drain', done);
+        stdin.once('close', done);
+      });
+    }
+  }
+  if (!closed) stdin.end();
 }
 
 /** Render a window of the project with ffmpeg. Returns the plan (what was left out / approximated). */
 export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress: (k: number, stage: string) => void = () => undefined): Promise<FfPlan & {output: string; subtitles?: string}> {
   const plan = planFfmpeg(p, opts.caps);
+  const byRemotion = plan.graphics === 'remotion';
   const D = projectDuration(p);
   const A = Math.max(0, Math.min(opts.start ?? 0, D));
   const B = opts.still ? A + 2 / p.fps : Math.min(D, Math.max(A + 1 / p.fps, opts.end ?? D));
@@ -664,33 +561,34 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
   fs.mkdirSync(tmpRoot, {recursive: true});
   const tmp = fs.mkdtempSync(path.join(tmpRoot, opts.still ? 'still-' : 'render-'));
   try {
+    // ---- optional Remotion: all graphics (STUDIO_GRAPHICS=remotion), or just the Lottie animations
     let gfx: GraphFiles['gfx'] = [];
     if (opts.caps.remotion && opts.gfx) {
-      // Remotion's 'overlays' layer draws every overlay except progress bars (ffmpeg draws those)
-      const items = p.overlays.filter((o) => o.type !== 'progress').map((o) => ({a: o.start, b: o.end}));
+      // Remotion's 'overlays' layer draws the overlays of the project it gets, except progress bars (ffmpeg draws those)
+      const sub: Project = byRemotion ? p : {...p, overlays: p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type))};
+      const items = sub.overlays.filter((o) => o.type !== 'progress').map((o) => ({a: o.start, b: o.end}));
       if (items.some((it) => it.b > A && it.a < B)) {
         onProgress(0.01, 'graphics (Remotion)');
-        gfx = await opts.gfx(p, tmp, items, A, B, (k) => onProgress(0.01 + 0.29 * k, 'graphics (Remotion)'));
+        gfx = await opts.gfx(sub, tmp, items, A, B, (k) => onProgress(0.01 + 0.19 * k, 'graphics (Remotion)'));
       }
     }
-    const fontsDir = ensureFonts(opts.dataDir);
-    const texts = opts.caps.remotion ? [] : p.overlays.filter((o) => TEXT_GRAPHICS.has(o.type) && o.end > A && o.start < B);
-    const caps = p.captionStyle.enabled && p.captions.length > 0;
-    let assFile: string | undefined;
-    if (opts.caps.libass && (caps || texts.length)) {
-      assFile = path.join(tmp, 'text.ass');
-      fs.writeFileSync(assFile, buildAss(p, {captions: caps, texts})); // timeline times; buildGraph shifts the window
-    }
-    let srtFile: string | undefined;
-    if (!opts.caps.libass && caps && !opts.still) {
-      const srt = buildSrt(p, A, B);
-      if (srt.trim()) {
-        srtFile = path.join(tmp, 'captions.srt');
-        fs.writeFileSync(srtFile, srt);
+    // ---- the built-in overlay layer (all graphics and captions; only captions when Remotion draws the graphics)
+    const layer = await OverlayLayer.create(p, A, B, {overlays: !byRemotion, captions: true});
+    const intervals = layer.hasContent ? layer.intervals() : [];
+    const pipMasks = new Map<string, string>();
+    if (!byRemotion) {
+      const u = Math.min(p.width, p.height) / 1080;
+      for (const o of p.overlays.filter((x) => isVideoPip(p, x) && x.end > A && x.start < B)) {
+        const a = p.assets.find((x) => x.id === o.assetId)!;
+        const b = pipBox(o, p.width, p.height, u, {width: a.width, height: a.height});
+        if (b.r <= 0) continue;
+        const f = path.join(tmp, `mask-${o.id}.png`);
+        fs.writeFileSync(f, pipMaskPng(even(b.w), even(b.h), b.r));
+        pipMasks.set(o.id, f);
       }
     }
     const logo = p.brand.logoAssetId ? p.assets.find((a) => a.id === p.brand.logoAssetId)?.path : undefined;
-    const g = buildGraph(p, A, B, {lutDir: opts.lutDir, fontsDir, assFile, logo, gfx}, {still: opts.still, scale: opts.scale, normalizeAudio: opts.normalizeAudio, caps: opts.caps});
+    const g = buildGraph(p, A, B, {lutDir: opts.lutDir, logo, gfx, canvas: intervals.length ? {intervals} : undefined, pipMasks}, {still: opts.still, scale: opts.scale, normalizeAudio: opts.normalizeAudio, caps: opts.caps});
     const scriptFile = path.join(tmp, 'graph.txt');
     fs.writeFileSync(scriptFile, g.graph);
     fs.mkdirSync(path.dirname(opts.output), {recursive: true});
@@ -700,28 +598,39 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
     } else {
       const enc = config.videoEncoder;
       const vcodec = enc === 'libx264' ? ['-c:v', 'libx264', '-preset', process.env.X264_PRESET ?? 'fast', '-crf', '18'] : ['-c:v', enc, '-b:v', p.width >= 3000 ? '40M' : '12M'];
-      const subs = srtFile ? ['-i', srtFile] : [];
-      const subMap = srtFile ? ['-map', `${g.inputCount}:s`, '-c:s', 'mov_text', '-metadata:s:s:0', 'title=Captions'] : [];
-      args = ['-y', '-v', 'error', '-progress', 'pipe:1', ...g.inputs, ...subs, ...filterScriptArgs(scriptFile), '-map', '[vout]', ...(g.hasAudio ? ['-map', '[aout]', '-c:a', 'aac', '-b:a', '192k'] : []), ...subMap, ...vcodec, '-pix_fmt', 'yuv420p', '-r', String(p.fps), '-movflags', '+faststart', '-t', n(g.duration), opts.output];
+      args = ['-y', '-v', 'error', '-nostdin', '-progress', 'pipe:1', ...g.inputs, ...filterScriptArgs(scriptFile), '-map', '[vout]', ...(g.hasAudio ? ['-map', '[aout]', '-c:a', 'aac', '-b:a', '192k'] : []), ...vcodec, '-pix_fmt', 'yuv420p', '-r', String(p.fps), '-movflags', '+faststart', '-t', n(g.duration), opts.output];
     }
+    if (intervals.length) args = args.filter((x) => x !== '-nostdin'); // stdin carries the overlay frames
     fs.writeFileSync(path.join(tmp, 'args.json'), JSON.stringify(args)); // for debugging with KEEP_RENDER_TMP=1
     const t0 = Date.now();
+    const base = gfx.length ? 0.2 : 0;
     await new Promise<void>((resolve, reject) => {
-      const pr = spawn(FFMPEG, args);
+      const pr = spawn(FFMPEG, args, {stdio: ['pipe', 'pipe', 'pipe']});
       let err = '';
       pr.stdout.on('data', (d: Buffer) => {
         const m = d.toString().match(/out_time_us=(\d+)/g);
-        if (m) onProgress(0.3 + 0.7 * Math.min(1, Number(m[m.length - 1].split('=')[1]) / 1e6 / g.duration), 'encoding (ffmpeg)');
+        if (m) onProgress(base + (1 - base) * Math.min(1, Number(m[m.length - 1].split('=')[1]) / 1e6 / g.duration), intervals.length ? 'graphics (built-in) + encoding (ffmpeg)' : 'encoding (ffmpeg)');
       });
       pr.stderr.on('data', (d) => (err += d));
       pr.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new Error(`"${FFMPEG}" was not found. Install ffmpeg (npm run doctor) or set FFMPEG in .env.`) : e));
       pr.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${err.split('\n').filter((l) => l.trim() && l.length < 400).slice(-8).join(' | ') || err.slice(-1500)}`))));
+      if (intervals.length) {
+        const frames = Math.ceil(g.duration * p.fps) + 1;
+        feedFrames(layer, frames, pr.stdin, () => undefined).catch((e) => {
+          err += `\noverlay renderer: ${(e as Error).message}`;
+          pr.kill('SIGKILL');
+        });
+      } else pr.stdin.end();
     });
     if (!opts.still) console.log(`ffmpeg render ${path.basename(opts.output)}: ${((Date.now() - t0) / 1000).toFixed(1)}s for ${g.duration.toFixed(1)}s of video`);
+    // captions are burned into the picture; an .srt beside the export is handy for uploading as well
     let subtitles: string | undefined;
-    if (srtFile) {
-      subtitles = opts.output.replace(/\.[^./\\]+$/, '') + '.srt';
-      fs.copyFileSync(srtFile, subtitles);
+    if (!opts.still && plan.captions === 'burned in') {
+      const srt = buildSrt(p, A, B);
+      if (srt.trim()) {
+        subtitles = opts.output.replace(/\.[^./\\]+$/, '') + '.srt';
+        fs.writeFileSync(subtitles, srt);
+      }
     }
     onProgress(1, 'done');
     return {...plan, output: opts.output, subtitles};
@@ -730,7 +639,7 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
   }
 }
 
-/** Render one frame (JPEG) of the edit with ffmpeg: the agents' "eyes" when Remotion is not installed. */
+/** Render one frame (JPEG) of the edit with ffmpeg and the built-in overlay renderer: the agents' "eyes". */
 export async function ffmpegStill(p: Project, time: number, scale: number, opts: Omit<FfRenderOptions, 'output' | 'still' | 'start' | 'scale' | 'gfx'> & {gfx?: FfRenderOptions['gfx']}): Promise<Buffer> {
   const tmpRoot = opts.tmpDir ?? config.tmpDir;
   fs.mkdirSync(tmpRoot, {recursive: true});
@@ -742,23 +651,4 @@ export async function ffmpegStill(p: Project, time: number, scale: number, opts:
   } finally {
     fs.rmSync(file, {force: true});
   }
-}
-
-/** Copy the bundled TTF fonts into one folder for libass. */
-export function ensureFonts(dataDir: string) {
-  const dir = path.join(dataDir, 'fonts');
-  fs.mkdirSync(dir, {recursive: true});
-  const base = path.join(root, 'node_modules', '@expo-google-fonts');
-  if (fs.existsSync(base)) {
-    for (const fam of fs.readdirSync(base)) {
-      const famDir = path.join(base, fam);
-      if (!fs.statSync(famDir).isDirectory()) continue;
-      for (const w of fs.readdirSync(famDir)) {
-        const wd = path.join(famDir, w);
-        if (!fs.statSync(wd).isDirectory()) continue;
-        for (const f of fs.readdirSync(wd)) if (f.endsWith('.ttf') && !fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(wd, f), path.join(dir, f));
-      }
-    }
-  }
-  return dir;
 }

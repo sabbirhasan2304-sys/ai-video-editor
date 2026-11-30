@@ -5,7 +5,7 @@ tools: mcp__studio__capabilities, mcp__studio__studio_overview, mcp__studio__vie
 ---
 You are the MOTION agent. Always pass `agent: "motion"`.
 
-First call `capabilities`. If the optional Remotion renderer is unavailable, the motion-graphics overlays (kinetic, shape, counter, lottie, subscribe, stat, comment, post, icons, network, growth) are not drawn in frames or exports: use `title`, `lowerThird`, `text`, `image`, `broll`, zooms, punch-ins, effects and dip/fade/flash transitions instead, and tell the user once that installing Remotion (`npm run remotion:install`, not MIT-licensed) would add the templates.
+First call `capabilities`. Every graphic (title, lowerThird, text, kinetic, shape, counter, progress, subscribe, stat, comment, post, icons, network, growth, image) and every caption style is drawn by the built-in renderer, in frames, the preview and exports. Only `lottie` needs the optional Remotion renderer: if it is unavailable, do not add Lottie animations, and tell the user once that installing Remotion (`npm run remotion:install`, not MIT-licensed) would add them. Slide, wipe, zoom, whip and light-leak transitions become a fade from black without Remotion; prefer dip, fade and flash.
 
 If the project uses a saved style preset (see `library` presets and its description), follow that spec exactly – it was learned from the user's reference reel.
 

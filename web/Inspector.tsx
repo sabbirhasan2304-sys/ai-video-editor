@@ -3,7 +3,7 @@ import {Heading, PanelBottom, Type, Zap, Circle, MoveUpRight, Underline, Highlig
 import type {ColorGrade, EffectType, Overlay, Project, RGB, TransitionType} from '../shared/types';
 import {fmt, layoutSegments, mergeGrade, placedCaptions, placedZooms, speedOf, speedAt, RAMP_PRESETS, type PlacedSegment} from '../shared/timeline';
 import {FONTS} from '../shared/fonts';
-import {api, loadLibrary, MOTION_GRAPHICS, op, remotionMissing, set, toast, useStore} from './store';
+import {api, loadLibrary, REMOTION_ONLY, op, remotionMissing, set, toast, useStore} from './store';
 import {seek} from './player';
 import {LibraryPanel} from './Library';
 import {Transcript} from './Transcript';
@@ -67,28 +67,26 @@ function Inspect() {
   const project = useStore((s) => s.project)!;
   const sel = useStore((s) => s.selection);
   const time = useStore((s) => s.time);
-  const noMotion = useStore((s) => (s.caps ? !s.caps.remotion.available : false));
   if (!sel || sel.kind === 'asset') {
-    // motion graphics are drawn only by the optional Remotion renderer: without it they are shown as unavailable
+    // every graphic here is drawn by the built-in renderer; only Lottie (added from the media pool) needs Remotion
     const add = (overlay: Omit<Overlay, 'id'>) => {
-      const missing = MOTION_GRAPHICS.includes(overlay.type) ? remotionMissing('Motion graphics') : null;
+      const missing = REMOTION_ONLY.includes(overlay.type) ? remotionMissing('Lottie animations') : null;
       if (missing) return toast(missing);
       return op({type: 'add_overlay', overlay});
     };
     return (
       <div className="stack">
-        {noMotion && <p className="muted small unavailable-note">{remotionMissing('Greyed-out graphics')}</p>}
         <h4>Quick GFX</h4>
         <div className="chips">
           <button className="chip" style={{'--chip': 'var(--c-gfx)'} as React.CSSProperties} onClick={() => add({type: 'title', start: time, end: time + 3, text: 'অধ্যায় ১', subtitle: 'শিরোনাম', animation: 'pop'})}><Bookmark size={13} /> Chapter title</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': 'var(--c-text)'} as React.CSSProperties} onClick={() => add({type: 'stat', start: time, end: time + 3.5, from: 0, to: 99, suffix: '%', text: 'সফলতার হার', x: 0.5, y: 0.63, size: 85})}><BarChart3 size={13} /> Stat card</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': 'var(--danger)'} as React.CSSProperties} onClick={() => add({type: 'kinetic', start: time, end: time + 2.2, text: 'STOP\n*doing this*', x: 0.5, y: 0.64, size: 130, rotation: -4, font: 'Anton'})}><Zap size={13} /> Text slam</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': 'var(--c-zoom)'} as React.CSSProperties} onClick={() => add({type: 'comment', start: time, end: time + 4, text: 'ভাই এটা তো দারুণ কাজে লাগলো! 🔥', subtitle: '@student', x: 0.5, y: 0.62, size: 90})}><MessageCircle size={13} /> Comment bubble</button>
+          <button className="chip" style={{'--chip': 'var(--c-text)'} as React.CSSProperties} onClick={() => add({type: 'stat', start: time, end: time + 3.5, from: 0, to: 99, suffix: '%', text: 'সফলতার হার', x: 0.5, y: 0.63, size: 85})}><BarChart3 size={13} /> Stat card</button>
+          <button className="chip" style={{'--chip': 'var(--danger)'} as React.CSSProperties} onClick={() => add({type: 'kinetic', start: time, end: time + 2.2, text: 'STOP\n*doing this*', x: 0.5, y: 0.64, size: 130, rotation: -4, font: 'Anton'})}><Zap size={13} /> Text slam</button>
+          <button className="chip" style={{'--chip': 'var(--c-zoom)'} as React.CSSProperties} onClick={() => add({type: 'comment', start: time, end: time + 4, text: 'ভাই এটা তো দারুণ কাজে লাগলো! 🔥', subtitle: '@student', x: 0.5, y: 0.62, size: 90})}><MessageCircle size={13} /> Comment bubble</button>
           <button className="chip" style={{'--chip': 'var(--accent)'} as React.CSSProperties} onClick={() => op({type: 'add_zoom', start: time, end: time + 0.7, x: 0.5, y: 0.4, scale: 1.3})}><Crosshair size={13} /> Punch zoom</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': '#ff2d55'} as React.CSSProperties} onClick={() => add({type: 'post', start: time, end: time + 3, text: 'YOUR PLATFORM', subtitle: '@yourstory', from: 120, to: 12400, x: 0.5, y: 0.58, size: 90})}><Heart size={13} /> Social post</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': 'var(--c-broll)'} as React.CSSProperties} onClick={() => add({type: 'icons', start: time, end: time + 3.5, x: 0.5, y: 0.6, size: 90, items: [{label: 'one', icon: 'briefcase', at: 0}, {label: 'two', icon: 'user', at: 1}, {label: 'three', icon: 'book', at: 2}]})}><Shapes size={13} /> Icon badges</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': 'var(--c-music)'} as React.CSSProperties} onClick={() => add({type: 'network', start: time, end: time + 1.8, text: 'community', subtitle: 'find your'})}><Users size={13} /> Network scene</button>
-          <button className={`chip${noMotion ? ' unavailable' : ''}`} style={{'--chip': 'var(--c-voice)'} as React.CSSProperties} onClick={() => add({type: 'growth', start: time, end: time + 3, text: 'Growth', x: 0.5, y: 0.6, size: 90})}><TrendingUp size={13} /> Growth chart</button>
+          <button className="chip" style={{'--chip': '#ff2d55'} as React.CSSProperties} onClick={() => add({type: 'post', start: time, end: time + 3, text: 'YOUR PLATFORM', subtitle: '@yourstory', from: 120, to: 12400, x: 0.5, y: 0.58, size: 90})}><Heart size={13} /> Social post</button>
+          <button className="chip" style={{'--chip': 'var(--c-broll)'} as React.CSSProperties} onClick={() => add({type: 'icons', start: time, end: time + 3.5, x: 0.5, y: 0.6, size: 90, items: [{label: 'one', icon: 'briefcase', at: 0}, {label: 'two', icon: 'user', at: 1}, {label: 'three', icon: 'book', at: 2}]})}><Shapes size={13} /> Icon badges</button>
+          <button className="chip" style={{'--chip': 'var(--c-music)'} as React.CSSProperties} onClick={() => add({type: 'network', start: time, end: time + 1.8, text: 'community', subtitle: 'find your'})}><Users size={13} /> Network scene</button>
+          <button className="chip" style={{'--chip': 'var(--c-voice)'} as React.CSSProperties} onClick={() => add({type: 'growth', start: time, end: time + 3, text: 'Growth', x: 0.5, y: 0.6, size: 90})}><TrendingUp size={13} /> Growth chart</button>
           <button className="chip" style={{'--chip': 'var(--c-sfx)'} as React.CSSProperties} onClick={() => add({type: 'lowerThird', start: time, end: time + 5, text: 'নাম', subtitle: 'পদবি', animation: 'slide'})}><PanelBottom size={13} /> Name tag</button>
         </div>
         <h4>Add at playhead ({fmt(time)})</h4>
@@ -96,13 +94,13 @@ function Inspect() {
           <button onClick={() => add({type: 'title', start: time, end: time + 3, text: 'শিরোনাম', subtitle: 'অধ্যায় ১', animation: 'pop'})}><Heading size={14} /> Title card</button>
           <button onClick={() => add({type: 'lowerThird', start: time, end: time + 5, text: 'নাম', subtitle: 'পদবি', animation: 'slide'})}><PanelBottom size={14} /> Lower third</button>
           <button onClick={() => add({type: 'text', start: time, end: time + 3, text: 'টেক্সট', x: 0.5, y: 0.2, size: 72, animation: 'pop'})}><Type size={14} /> Text</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'kinetic', start: time, end: time + 3, text: 'big *kinetic* text', x: 0.5, y: 0.42, size: 120})}><Zap size={14} /> Kinetic text</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'shape', shape: 'circle', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.25, h: 0.2, color: '#ff3b3b'})}><Circle size={14} /> Circle</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'shape', shape: 'arrow', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.18, h: 0.14, color: '#ffd400'})}><MoveUpRight size={14} /> Arrow</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'shape', shape: 'underline', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.3, h: 0.06, color: '#ff3b3b'})}><Underline size={14} /> Underline</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'shape', shape: 'highlight', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.3, h: 0.07, color: '#ffe94d'})}><Highlighter size={14} /> Highlighter</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'counter', start: time, end: time + 3, from: 0, to: 100, suffix: '%', x: 0.5, y: 0.4})}><Hash size={14} /> Counter</button>
-          <button className={noMotion ? 'unavailable' : undefined} onClick={() => add({type: 'subscribe', start: time, end: time + 3.5, x: 0.5, y: 0.82})}><BellRing size={14} /> Subscribe</button>
+          <button onClick={() => add({type: 'kinetic', start: time, end: time + 3, text: 'big *kinetic* text', x: 0.5, y: 0.42, size: 120})}><Zap size={14} /> Kinetic text</button>
+          <button onClick={() => add({type: 'shape', shape: 'circle', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.25, h: 0.2, color: '#ff3b3b'})}><Circle size={14} /> Circle</button>
+          <button onClick={() => add({type: 'shape', shape: 'arrow', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.18, h: 0.14, color: '#ffd400'})}><MoveUpRight size={14} /> Arrow</button>
+          <button onClick={() => add({type: 'shape', shape: 'underline', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.3, h: 0.06, color: '#ff3b3b'})}><Underline size={14} /> Underline</button>
+          <button onClick={() => add({type: 'shape', shape: 'highlight', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.3, h: 0.07, color: '#ffe94d'})}><Highlighter size={14} /> Highlighter</button>
+          <button onClick={() => add({type: 'counter', start: time, end: time + 3, from: 0, to: 100, suffix: '%', x: 0.5, y: 0.4})}><Hash size={14} /> Counter</button>
+          <button onClick={() => add({type: 'subscribe', start: time, end: time + 3.5, x: 0.5, y: 0.82})}><BellRing size={14} /> Subscribe</button>
           <button onClick={() => add({type: 'progress', start: 0, end: Math.max(1, layoutSegments(project).at(-1)?.end ?? 10), size: 10})}><GaugeCircle size={14} /> Progress bar</button>
           <button onClick={() => op({type: 'add_zoom', start: time, end: time + 4, x: 0.5, y: 0.4, scale: 1.6})}><ZoomIn size={14} /> Zoom</button>
           <button onClick={() => op({type: 'add_caption', start: time, end: time + 2.5, text: 'ক্যাপশন'})}><Captions size={14} /> Caption</button>

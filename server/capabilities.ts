@@ -1,8 +1,8 @@
-// What this installation can do right now: the optional components (Remotion, Whisper, libass, drawtext) and the
+// What this installation can do right now: the optional components (Remotion, Whisper, drawtext) and the
 // feature table that says which feature needs which of them. Served at GET /api/capabilities for the editor UI and
 // the MCP tools, so both can show unavailable features with one plain line on why and how to enable them.
 import {config} from './config.mjs';
-import {remotionStatus, FEATURES, COMPONENTS, WHISPER_ENABLE, LIBASS_ENABLE, REMOTION_LICENCE} from './optional.mjs';
+import {remotionStatus, FEATURES, COMPONENTS, WHISPER_ENABLE, REMOTION_LICENCE} from './optional.mjs';
 import {detectWhisper} from './prereqs.mjs';
 import {hasFilter} from './media';
 
@@ -26,14 +26,16 @@ export function whisperMissing(): string {
 export function capabilities() {
   const r = remotionStatus(config);
   const w = whisperStatus();
-  const libass = hasFilter('ass');
   const drawtext = hasFilter('drawtext');
-  const have = {ffmpeg: true, remotion: r.available, whisper: w.available, libass, drawtext};
+  const have = {ffmpeg: true, remotion: r.available, remotionGraphics: r.available && config.graphics === 'remotion', whisper: w.available, drawtext};
+  // who draws graphics and captions in exports: the built-in canvas renderer, or Remotion when asked for and present
+  const graphics = config.graphics === 'remotion' && r.available ? 'remotion' : 'builtin';
+  const graphicsNote = config.graphics === 'remotion' && !r.available ? `STUDIO_GRAPHICS=remotion is set, but ${r.reason.charAt(0).toLowerCase()}${r.reason.slice(1)}: using the built-in renderer` : '';
   return {
-    renderer: r.available ? 'ffmpeg + Remotion' : 'ffmpeg',
+    renderer: graphics === 'remotion' ? 'ffmpeg + Remotion graphics' : r.available ? 'ffmpeg + built-in graphics (+ Remotion for Lottie)' : 'ffmpeg + built-in graphics',
+    graphics: {by: graphics, requested: config.graphics, note: graphicsNote},
     remotion: {available: r.available, installed: r.installed, version: r.version, reason: r.reason, enable: r.enable, licence: REMOTION_LICENCE},
     whisper: w,
-    libass: {available: libass, enable: LIBASS_ENABLE},
     drawtext: {available: drawtext},
     features: FEATURES.map((f) => ({...f, needsLabel: COMPONENTS[f.needs].label, available: have[f.needs], enable: COMPONENTS[f.needs].enable})),
   };

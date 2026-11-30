@@ -1006,12 +1006,10 @@ app.post(
     p.captionStyle.enabled = false;
     p.overlays = p.overlays.filter((o) => o.type === 'image');
     const portrait = p.height > p.width;
-    let note: string | undefined;
+    const note: string | undefined = undefined;
     if (req.body.title) {
-      // the kinetic title needs Remotion; the ffmpeg renderer draws a plain text title (needs libass)
-      const kind = remotionAvailable() ? 'kinetic' : 'text';
-      if (kind === 'text' && !ffCaps(false).libass) note = 'title left out: drawing text needs Remotion or an ffmpeg with libass';
-      p.overlays.push({id: 'thumb-title', type: kind, start: Math.max(0, time - 3), end: time + 1, text: String(req.body.title), x: req.body.x ?? (portrait ? 0.5 : 0.3), y: req.body.y ?? (portrait ? 0.25 : 0.45), size: req.body.size ?? (portrait ? 120 : 130), rotation: -3, font: req.body.font ?? 'Anton', color: req.body.color});
+      // kinetic title: drawn by the built-in overlay renderer (or Remotion when it is installed)
+      p.overlays.push({id: 'thumb-title', type: 'kinetic', start: Math.max(0, time - 3), end: time + 1, text: String(req.body.title), x: req.body.x ?? (portrait ? 0.5 : 0.3), y: req.body.y ?? (portrait ? 0.25 : 0.45), size: req.body.size ?? (portrait ? 120 : 130), rotation: -3, font: req.body.font ?? 'Anton', color: req.body.color});
     }
     if (req.body.zoom) p.color = {...p.color, contrast: p.color.contrast * 1.08, saturation: p.color.saturation * 1.15};
     const img = await still(p, time, 1);
@@ -1147,8 +1145,8 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 server.listen(PORT, config.host, () => {
   console.log(`Studio server on ${config.internalUrl}  (data: ${DATA})`);
   const c = capabilities();
-  console.log(`renderer: ${c.renderer}${c.remotion.available ? '' : `. ${c.remotion.reason}; to enable it: ${c.remotion.enable}`}`);
-  console.log(`captions: ${c.whisper.available ? `automatic (${c.whisper.engines.join(', ')})` : `SRT import only (${c.whisper.reason})`}; burned in: ${c.libass.available ? 'yes (libass)' : 'no - this ffmpeg has no libass, captions become a subtitle track'}`);
+  console.log(`renderer: ${c.renderer}.${c.remotion.available ? '' : ` ${c.remotion.reason}; only Lottie needs it (to enable it: ${c.remotion.enable})`}${c.graphics.note ? ` ${c.graphics.note}.` : ''}`);
+  console.log(`captions: ${c.whisper.available ? `automatic (${c.whisper.engines.join(', ')})` : `SRT import only (${c.whisper.reason})`}; burned in by the built-in renderer`);
   void fsp.mkdir(path.join(DATA, 'output'), {recursive: true});
   void startStoryboard();
 });

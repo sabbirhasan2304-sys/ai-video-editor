@@ -386,7 +386,7 @@ const MediaOverlay: React.FC<{o: Overlay; asset?: Asset; mediaBase: string}> = (
   const w = (o.w ?? 0.3) * 100;
   return (
     <AbsoluteFill>
-      <div style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${w}%`, transform: `translate(-50%, -50%) rotate(${o.rotation ?? 0}deg) ${fx.transform}`, opacity: fx.opacity}}>
+      <div style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${w}%`, transform: `translate(-50%, -50%) rotate(${o.rotation ?? 0}deg) ${fx.transform === 'none' ? '' : fx.transform}`, opacity: fx.opacity}}>
         {media({width: '100%', height: o.h ? `${(o.h / (o.w ?? 0.3)) * (height / width) * 100}%` : 'auto', objectFit: 'cover', display: 'block', borderRadius: (o.radius ?? 16) * u, border: o.border ? `${o.border * u}px solid ${o.borderColor ?? '#fff'}` : undefined, boxShadow: o.shadow === false ? undefined : '0 18px 50px rgba(0,0,0,.55)'})}
       </div>
     </AbsoluteFill>
@@ -428,7 +428,8 @@ const GraphicOverlay: React.FC<{o: Overlay; project: Project}> = ({o, project}) 
           position: 'absolute',
           left: `${(o.x ?? 0.5) * 100}%`,
           top: `${(o.y ?? 0.2) * 100}%`,
-          transform: `translate(-50%, -50%) rotate(${o.rotation ?? 0}deg) ${fx.transform}`,
+          // 'none' inside a transform list makes the whole value invalid (the box would lose its centring)
+          transform: `translate(-50%, -50%) rotate(${o.rotation ?? 0}deg) ${fx.transform === 'none' ? '' : fx.transform}`,
           opacity: fx.opacity,
           fontFamily: font,
           fontWeight: 800,
