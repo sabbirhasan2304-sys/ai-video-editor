@@ -78,22 +78,22 @@ function Inspect() {
       <div className="stack">
         <h4>Quick GFX</h4>
         <div className="chips">
-          <button className="chip" style={{'--chip': 'var(--c-gfx)'} as React.CSSProperties} onClick={() => add({type: 'title', start: time, end: time + 3, text: 'অধ্যায় ১', subtitle: 'শিরোনাম', animation: 'pop'})}><Bookmark size={13} /> Chapter title</button>
-          <button className="chip" style={{'--chip': 'var(--c-text)'} as React.CSSProperties} onClick={() => add({type: 'stat', start: time, end: time + 3.5, from: 0, to: 99, suffix: '%', text: 'সফলতার হার', x: 0.5, y: 0.63, size: 85})}><BarChart3 size={13} /> Stat card</button>
+          <button className="chip" style={{'--chip': 'var(--c-gfx)'} as React.CSSProperties} onClick={() => add({type: 'title', start: time, end: time + 3, text: 'Chapter 1', subtitle: 'Title', animation: 'pop'})}><Bookmark size={13} /> Chapter title</button>
+          <button className="chip" style={{'--chip': 'var(--c-text)'} as React.CSSProperties} onClick={() => add({type: 'stat', start: time, end: time + 3.5, from: 0, to: 99, suffix: '%', text: 'Success rate', x: 0.5, y: 0.63, size: 85})}><BarChart3 size={13} /> Stat card</button>
           <button className="chip" style={{'--chip': 'var(--danger)'} as React.CSSProperties} onClick={() => add({type: 'kinetic', start: time, end: time + 2.2, text: 'STOP\n*doing this*', x: 0.5, y: 0.64, size: 130, rotation: -4, font: 'Anton'})}><Zap size={13} /> Text slam</button>
-          <button className="chip" style={{'--chip': 'var(--c-zoom)'} as React.CSSProperties} onClick={() => add({type: 'comment', start: time, end: time + 4, text: 'ভাই এটা তো দারুণ কাজে লাগলো! 🔥', subtitle: '@student', x: 0.5, y: 0.62, size: 90})}><MessageCircle size={13} /> Comment bubble</button>
+          <button className="chip" style={{'--chip': 'var(--c-zoom)'} as React.CSSProperties} onClick={() => add({type: 'comment', start: time, end: time + 4, text: 'This was so useful, thank you!', subtitle: '@student', x: 0.5, y: 0.62, size: 90})}><MessageCircle size={13} /> Comment bubble</button>
           <button className="chip" style={{'--chip': 'var(--accent)'} as React.CSSProperties} onClick={() => op({type: 'add_zoom', start: time, end: time + 0.7, x: 0.5, y: 0.4, scale: 1.3})}><Crosshair size={13} /> Punch zoom</button>
           <button className="chip" style={{'--chip': '#ff2d55'} as React.CSSProperties} onClick={() => add({type: 'post', start: time, end: time + 3, text: 'YOUR PLATFORM', subtitle: '@yourstory', from: 120, to: 12400, x: 0.5, y: 0.58, size: 90})}><Heart size={13} /> Social post</button>
           <button className="chip" style={{'--chip': 'var(--c-broll)'} as React.CSSProperties} onClick={() => add({type: 'icons', start: time, end: time + 3.5, x: 0.5, y: 0.6, size: 90, items: [{label: 'one', icon: 'briefcase', at: 0}, {label: 'two', icon: 'user', at: 1}, {label: 'three', icon: 'book', at: 2}]})}><Shapes size={13} /> Icon badges</button>
           <button className="chip" style={{'--chip': 'var(--c-music)'} as React.CSSProperties} onClick={() => add({type: 'network', start: time, end: time + 1.8, text: 'community', subtitle: 'find your'})}><Users size={13} /> Network scene</button>
           <button className="chip" style={{'--chip': 'var(--c-voice)'} as React.CSSProperties} onClick={() => add({type: 'growth', start: time, end: time + 3, text: 'Growth', x: 0.5, y: 0.6, size: 90})}><TrendingUp size={13} /> Growth chart</button>
-          <button className="chip" style={{'--chip': 'var(--c-sfx)'} as React.CSSProperties} onClick={() => add({type: 'lowerThird', start: time, end: time + 5, text: 'নাম', subtitle: 'পদবি', animation: 'slide'})}><PanelBottom size={13} /> Name tag</button>
+          <button className="chip" style={{'--chip': 'var(--c-sfx)'} as React.CSSProperties} onClick={() => add({type: 'lowerThird', start: time, end: time + 5, text: 'Name', subtitle: 'Role', animation: 'slide'})}><PanelBottom size={13} /> Name tag</button>
         </div>
         <h4>Add at playhead ({fmt(time)})</h4>
         <div className="grid2">
-          <button onClick={() => add({type: 'title', start: time, end: time + 3, text: 'শিরোনাম', subtitle: 'অধ্যায় ১', animation: 'pop'})}><Heading size={14} /> Title card</button>
-          <button onClick={() => add({type: 'lowerThird', start: time, end: time + 5, text: 'নাম', subtitle: 'পদবি', animation: 'slide'})}><PanelBottom size={14} /> Lower third</button>
-          <button onClick={() => add({type: 'text', start: time, end: time + 3, text: 'টেক্সট', x: 0.5, y: 0.2, size: 72, animation: 'pop'})}><Type size={14} /> Text</button>
+          <button onClick={() => add({type: 'title', start: time, end: time + 3, text: 'Title', subtitle: 'Chapter 1', animation: 'pop'})}><Heading size={14} /> Title card</button>
+          <button onClick={() => add({type: 'lowerThird', start: time, end: time + 5, text: 'Name', subtitle: 'Role', animation: 'slide'})}><PanelBottom size={14} /> Lower third</button>
+          <button onClick={() => add({type: 'text', start: time, end: time + 3, text: 'Text', x: 0.5, y: 0.2, size: 72, animation: 'pop'})}><Type size={14} /> Text</button>
           <button onClick={() => add({type: 'kinetic', start: time, end: time + 3, text: 'big *kinetic* text', x: 0.5, y: 0.42, size: 120})}><Zap size={14} /> Kinetic text</button>
           <button onClick={() => add({type: 'shape', shape: 'circle', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.25, h: 0.2, color: '#ff3b3b'})}><Circle size={14} /> Circle</button>
           <button onClick={() => add({type: 'shape', shape: 'arrow', start: time, end: time + 4, x: 0.5, y: 0.5, w: 0.18, h: 0.14, color: '#ffd400'})}><MoveUpRight size={14} /> Arrow</button>
@@ -103,8 +103,8 @@ function Inspect() {
           <button onClick={() => add({type: 'subscribe', start: time, end: time + 3.5, x: 0.5, y: 0.82})}><BellRing size={14} /> Subscribe</button>
           <button onClick={() => add({type: 'progress', start: 0, end: Math.max(1, layoutSegments(project).at(-1)?.end ?? 10), size: 10})}><GaugeCircle size={14} /> Progress bar</button>
           <button onClick={() => op({type: 'add_zoom', start: time, end: time + 4, x: 0.5, y: 0.4, scale: 1.6})}><ZoomIn size={14} /> Zoom</button>
-          <button onClick={() => op({type: 'add_caption', start: time, end: time + 2.5, text: 'ক্যাপশন'})}><Captions size={14} /> Caption</button>
-          <button onClick={() => op({type: 'add_marker', time, label: 'অধ্যায়', kind: 'chapter'})}><Bookmark size={14} /> Chapter</button>
+          <button onClick={() => op({type: 'add_caption', start: time, end: time + 2.5, text: 'Caption'})}><Captions size={14} /> Caption</button>
+          <button onClick={() => op({type: 'add_marker', time, label: 'Chapter', kind: 'chapter'})}><Bookmark size={14} /> Chapter</button>
           <button onClick={() => op({type: 'split_at', time})}><Scissors size={14} /> Split (S)</button>
         </div>
         <p className="muted small">Select anything on the timeline to edit it. Drag media from the pool onto the timeline, drag clip edges to trim, drag text on the preview to move it. Claude's agents appear as coloured cursors.</p>
@@ -558,7 +558,7 @@ function CaptionsPanel() {
       <div className="cap-presets" data-target="caption-style">
         {CAPTION_PRESETS.map((p) => (
           <button key={p.id} className={(st.preset ?? 'classic') === p.id ? 'on' : ''} onClick={() => u({preset: p.id})}>
-            <span style={{padding: '0 4px', ...p.demo}}>আজ শিখবো</span>
+            <span style={{padding: '0 4px', ...p.demo}}>Learn today</span>
             <small>{p.label}</small>
           </button>
         ))}
@@ -674,7 +674,7 @@ function BrandPanel() {
       <h4>My presets & series templates</h4>
       <p className="muted small">Save this project's format, captions, grade/LUT, brand and intro/outro graphics. Apply it to every lecture of a book so the whole series looks the same.</p>
       <div className="import">
-        <input placeholder="e.g. বই ১২ সিরিজ" value={presetName} onChange={(e) => setPresetName(e.target.value)} />
+        <input placeholder="e.g. Weekly tutorial series" value={presetName} onChange={(e) => setPresetName(e.target.value)} />
         <button disabled={!presetName} onClick={() => api('POST', '/api/user-presets', {project: project.id, name: presetName, agent: 'you'}).then(() => (setPresetName(''), loadLibrary()))}>
           Save
         </button>

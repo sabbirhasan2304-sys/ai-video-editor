@@ -1,4 +1,4 @@
-// Storyboard workspace: the old "Video Studio" (Remotion storyboard engine) inside the editor.
+// Storyboard workspace: an optional external Remotion storyboard project (STORYBOARD_DIR) inside the editor.
 // Left: every storyboard job. Centre: live Remotion preview of the selected job. Right: render queue.
 import React, {useEffect, useState} from 'react';
 import {api, set, useStore} from './store';
@@ -9,11 +9,11 @@ interface SbRender {id: string; job: string; status: 'queued' | 'running' | 'don
 interface SbState {status: string; port: number; dir?: string; jobs: SbJob[]; renders: SbRender[]}
 
 const STATUS_TEXT: Record<string, string> = {
-  running: 'চালু আছে',
-  external: 'চালু আছে',
-  starting: 'চালু হচ্ছে…',
-  stopped: 'বন্ধ',
-  error: 'সমস্যা হয়েছে',
+  running: 'running',
+  external: 'running',
+  starting: 'starting…',
+  stopped: 'stopped',
+  error: 'error',
   missing: 'storyboard project not found',
   disabled: 'off (STORYBOARD_DIR not set)',
 };
@@ -69,18 +69,18 @@ export function StoryboardPane() {
     <div className="sb-wrap">
       <aside className="sb-jobs panel">
         <div className="sb-head">
-          <Clapperboard size={14} /> স্টোরিবোর্ড জব
-          <button className="ghost icon" title="নতুন জব খোঁজো" onClick={() => api('POST', '/api/storyboards/sync').then(() => (refresh(), setNonce((n) => n + 1)))}>
+          <Clapperboard size={14} /> Storyboard jobs
+          <button className="ghost icon" title="Look for new jobs" onClick={() => api('POST', '/api/storyboards/sync').then(() => (refresh(), setNonce((n) => n + 1)))}>
             <RefreshCw size={13} />
           </button>
         </div>
         <div className="sb-list">
-          {jobs.length === 0 && <div className="sb-empty">এখনো কোনো স্টোরিবোর্ড নেই। Claude-কে এডিট করতে দিলে এখানে দেখাবে।</div>}
+          {jobs.length === 0 && <div className="sb-empty">No storyboards yet. Jobs appear here when an agent writes one.</div>}
           {jobs.map((j) => (
             <button key={j.id} className={`sb-job ${j.id === current ? 'on' : ''}`} onClick={() => pick(j.id)}>
               <span className="sb-name">{j.title || j.id}</span>
               <span className="sb-meta">
-                {j.broken ? 'storyboard.json ভাঙা' : `${j.width}×${j.height} · ${Math.round(j.duration ?? 0)}s`} · {new Date(j.modified).toLocaleDateString()}
+                {j.broken ? 'storyboard.json is broken' : `${j.width}×${j.height} · ${Math.round(j.duration ?? 0)}s`} · {new Date(j.modified).toLocaleDateString()}
               </span>
             </button>
           ))}
@@ -90,20 +90,20 @@ export function StoryboardPane() {
       <section className="sb-main panel">
         <div className="sb-bar">
           <span className={`sb-dot ${ready ? 'ok' : st?.status === 'starting' ? 'wait' : 'bad'}`} />
-          প্রিভিউ ইঞ্জিন: {STATUS_TEXT[st?.status ?? 'stopped'] ?? st?.status}
+          Preview engine: {STATUS_TEXT[st?.status ?? 'stopped'] ?? st?.status}
           <div style={{flex: 1}} />
-          <button className="ghost" onClick={() => setNonce((n) => n + 1)} title="প্রিভিউ রিলোড">
-            <RotateCcw size={13} /> রিলোড
+          <button className="ghost" onClick={() => setNonce((n) => n + 1)} title="Reload the preview">
+            <RotateCcw size={13} /> Reload
           </button>
-          <button className="ghost" disabled={!ready || !current} onClick={() => window.open(url, '_blank')} title="নতুন ট্যাবে খোলো">
-            <ExternalLink size={13} /> নতুন ট্যাবে
+          <button className="ghost" disabled={!ready || !current} onClick={() => window.open(url, '_blank')} title="Open in a new tab">
+            <ExternalLink size={13} /> New tab
           </button>
-          <button className="ghost" onClick={() => setShowLog((v) => !v)}>লগ</button>
+          <button className="ghost" onClick={() => setShowLog((v) => !v)}>Log</button>
           {!ready && st?.status !== 'starting' && st?.status !== 'missing' && st?.status !== 'disabled' && (
-            <button onClick={() => api('POST', '/api/storyboards/restart').then(refresh)}>চালু করো</button>
+            <button onClick={() => api('POST', '/api/storyboards/restart').then(refresh)}>Start</button>
           )}
           <button className="primary" disabled={!current || st?.status === 'missing' || st?.status === 'disabled'} onClick={() => api('POST', '/api/storyboards/render', {job: current}).then(refresh)}>
-            <Download size={13} /> রেন্ডার করো
+            <Download size={13} /> Render
           </button>
         </div>
         <div className="sb-frame">
@@ -113,22 +113,22 @@ export function StoryboardPane() {
             <div className="sb-wait">
               {st?.status === 'starting' ? (
                 <>
-                  <Loader2 className="spin" size={22} /> প্রিভিউ ইঞ্জিন চালু হচ্ছে, প্রথমবার ২০–৪০ সেকেন্ড লাগতে পারে…
+                  <Loader2 className="spin" size={22} /> Starting the preview engine; the first start can take 20–40 seconds…
                 </>
               ) : st?.status === 'disabled' ? (
                 'Storyboards are optional and off. To use them, set STORYBOARD_DIR in .env to a Remotion project folder (with src/index.ts and node_modules) and restart Studio.'
               ) : st?.status === 'missing' ? (
                 `No Remotion project found at STORYBOARD_DIR (${st.dir ?? ''}): it needs src/index.ts and node_modules/.bin/remotion (run npm install there).`
               ) : !current ? (
-                'বাঁ দিক থেকে একটা জব বেছে নিন।'
+                'Pick a job on the left.'
               ) : (
-                'প্রিভিউ ইঞ্জিন বন্ধ আছে। ওপরে "চালু করো" চাপুন।'
+                'The preview engine is stopped. Press "Start" above.'
               )}
             </div>
           )}
           {showLog && (
             <pre className="sb-log">
-              {log.join('\n') || 'লগ খালি'}
+              {log.join('\n') || 'The log is empty'}
             </pre>
           )}
         </div>
@@ -136,13 +136,13 @@ export function StoryboardPane() {
 
       <aside className="sb-renders panel">
         <div className="sb-head">
-          রেন্ডার {active.length ? `(${active.length} চলছে)` : ''}
-          <button className="ghost icon" title="আউটপুট ফোল্ডার খোলো" onClick={() => api('POST', '/api/storyboards/reveal', {})}>
+          Renders {active.length ? `(${active.length} running)` : ''}
+          <button className="ghost icon" title="Open the output folder" onClick={() => api('POST', '/api/storyboards/reveal', {})}>
             <FolderOpen size={13} />
           </button>
         </div>
         <div className="sb-list">
-          {(st?.renders ?? []).length === 0 && <div className="sb-empty">রেন্ডার করা ভিডিও 03-output ফোল্ডারে জমা হয়।</div>}
+          {(st?.renders ?? []).length === 0 && <div className="sb-empty">{'Rendered videos are saved in STORYBOARD_DIR/out/<date>/.'}</div>}
           {(st?.renders ?? []).map((r) => (
             <div key={r.id} className={`sb-render ${r.status}`}>
               <div className="sb-name">{r.job}</div>
@@ -150,12 +150,12 @@ export function StoryboardPane() {
                 <i style={{width: `${Math.round(r.progress * 100)}%`}} />
               </div>
               <div className="sb-meta">
-                {r.status === 'queued' ? 'লাইনে আছে (একবারে একটা রেন্ডার)' : r.status === 'running' ? `${Math.round(r.progress * 100)}%` : r.status === 'done' ? 'শেষ ✓' : r.status === 'cancelled' ? 'বাতিল' : 'ব্যর্থ'}
+                {r.status === 'queued' ? 'queued (one render at a time)' : r.status === 'running' ? `${Math.round(r.progress * 100)}%` : r.status === 'done' ? 'done ✓' : r.status === 'cancelled' ? 'cancelled' : 'failed'}
                 {r.status === 'error' && r.message ? ` · ${r.message}` : ''}
               </div>
               <div className="sb-actions">
                 {(r.status === 'running' || r.status === 'queued') && (
-                  <button className="ghost icon" title="বাতিল" onClick={() => api('POST', `/api/storyboards/render/${r.id}/cancel`).then(refresh)}>
+                  <button className="ghost icon" title="Cancel" onClick={() => api('POST', `/api/storyboards/render/${r.id}/cancel`).then(refresh)}>
                     <X size={12} />
                   </button>
                 )}
@@ -169,7 +169,7 @@ export function StoryboardPane() {
           ))}
         </div>
         <button className="ghost sb-back" onClick={() => setWorkspace('editor')}>
-          <Pencil size={13} /> এডিটরে ফিরে যাও
+          <Pencil size={13} /> Back to the editor
         </button>
       </aside>
     </div>
@@ -188,12 +188,12 @@ export function setWorkspace(ws: 'editor' | 'storyboard') {
 export function WorkspaceSwitch() {
   const value = useStore((s) => s.workspace);
   return (
-    <div className="group ws-switch" title="ওয়ার্কস্পেস">
+    <div className="group ws-switch" title="Workspace">
       <button className={value === 'editor' ? 'on' : ''} onClick={() => setWorkspace('editor')}>
-        <Pencil size={13} /> <span className="lbl">এডিটর</span>
+        <Pencil size={13} /> <span className="lbl">Editor</span>
       </button>
       <button className={value === 'storyboard' ? 'on' : ''} onClick={() => setWorkspace('storyboard')}>
-        <Clapperboard size={13} /> <span className="lbl">স্টোরিবোর্ড</span>
+        <Clapperboard size={13} /> <span className="lbl">Storyboard</span>
       </button>
     </div>
   );

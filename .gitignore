@@ -14,3 +14,5 @@ opencode.json
 run-oss.sh
 OSS_BRIEF.md
 run-oss2.sh
+examples/*/media/
+examples/*/output/

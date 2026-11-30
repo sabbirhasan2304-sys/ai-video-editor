@@ -80,7 +80,7 @@ export function MenuBar() {
         const label = prompt('Marker label');
         if (label) op({type: 'add_marker', time: t(), label});
       }},
-      {label: 'Add chapter', run: () => op({type: 'add_marker', time: t(), label: 'অধ্যায়', kind: 'chapter'})},
+      {label: 'Add chapter', run: () => op({type: 'add_marker', time: t(), label: 'Chapter', kind: 'chapter'})},
       '-',
       {label: 'Snap', on: snap, run: () => set({snap: !snap})},
     ],

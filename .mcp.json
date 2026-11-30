@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "studio": {
-      "command": "npx",
-      "args": ["tsx", "mcp/index.ts"]
+      "command": "node",
+      "args": ["mcp/server.mjs"]
     }
   }
 }

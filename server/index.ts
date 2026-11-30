@@ -15,6 +15,7 @@ import type {Activity, Asset, Locus, Project} from '../shared/types';
 import {applyOp, type Op} from '../shared/ops';
 import {capSrcToTl, emptyProject, layoutSegments, placedCaptions, placedZooms, projectDuration, sourceToTimeline, timelineToSource, fmt} from '../shared/timeline';
 import {PRESETS} from '../shared/presets';
+import {PROJECT_FORMAT_VERSION, readProject} from '../shared/project-file';
 import * as media from './media';
 import {remotionExport, remotionStill, remotionGraphicsClips, remotionAvailable, needsRemotion, RemotionUnavailable} from './render';
 import {Library} from './library';
@@ -55,7 +56,8 @@ let currentId = '';
 for (const f of fs.readdirSync(path.join(DATA, 'projects'))) {
   if (!f.endsWith('.json')) continue;
   try {
-    const p = JSON.parse(fs.readFileSync(path.join(DATA, 'projects', f), 'utf8')) as Project;
+    // checks the format version and upgrades files written by older versions (shared/project-file.ts)
+    const p = readProject(JSON.parse(fs.readFileSync(path.join(DATA, 'projects', f), 'utf8')), `project file ${f}`);
     projects.set(p.id, p);
   } catch (e) {
     console.warn(`skipping unreadable project file ${f}: ${(e as Error).message}`);
@@ -69,6 +71,7 @@ if (projects.size === 0) {
 currentId = [...projects.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0].id;
 
 function save(p: Project) {
+  p.formatVersion = PROJECT_FORMAT_VERSION;
   p.updatedAt = Date.now();
   fs.writeFileSync(path.join(DATA, 'projects', `${p.id}.json`), JSON.stringify(p, null, 1));
 }
@@ -992,7 +995,7 @@ app.get(
       const ss = s % 60;
       return (hh ? `${hh}:${String(mm).padStart(2, '0')}` : String(mm).padStart(2, '0')) + `:${String(ss).padStart(2, '0')}`;
     };
-    if (ch.length && ch[0].time > 0.5) ch.unshift({id: 'intro', time: 0, label: 'শুরু', color: '', kind: 'chapter'});
+    if (ch.length && ch[0].time > 0.5) ch.unshift({id: 'intro', time: 0, label: 'Intro', color: '', kind: 'chapter'});
     res.type('text/plain; charset=utf-8').send(ch.map((m) => `${stamp(m.time)} ${m.label}`).join('\n'));
   }),
 );

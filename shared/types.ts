@@ -191,6 +191,11 @@ export interface Marker {
 }
 
 export interface Project {
+  /**
+   * Version of the project-file format (docs/project-format.md). Written on every save; files without it are
+   * format 0 (before versioning) and are upgraded when loaded. See shared/project-file.ts.
+   */
+  formatVersion: number;
   id: string;
   name: string;
   width: number;

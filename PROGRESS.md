@@ -743,3 +743,170 @@ None. No owner name, path, e-mail, key or token was found. The only e-mail addre
 2. **Decide whether to keep `server/notes.ts`'s adapted passages.** Keeping them with the notice, as now, is what MIT allows. Rewriting them is not necessary.
 3. The O1 items about publishing from a fresh history and deleting the local tooling files still stand.
 4. **Cleanup.** I deleted `./.cache/fresh-o3` (248 MB) and `./.cache/o3` (the VideoHub files fetched for the comparison and the licence scratch files, 264 kB). `.cache/private-terms.txt` was kept. My own files all went into `./.cache`. Outside this folder, as in O2, the tools wrote their own caches: `tsx` keeps its compile cache in the OS temp folder, and `npm install` in the fresh copy used npm's package cache in the home folder. I did not point either of them elsewhere.
+
+## Phase O4: documentation a stranger can follow
+
+Status: **done**, with the open items at the end of this section (three need the owner).
+
+### What was done
+
+**README.md, rewritten in English.** In order: one sentence on what Studio is; the licence block (MIT, no paid
+dependency, Remotion optional and not MIT, with its price for larger companies); the animated demo; a contents line; a
+**Status** section that says plainly what was and was not run (macOS only; MCP tested with the official MCP client;
+Claude Code's `.mcp.json` not exercised in a full session; Whisper not run); install per system; **"Your first edit in
+five minutes"** (`npm run example`, open it in the editor, then a prompt to give your own agent); **connecting Claude
+Code** (project `.mcp.json`, approval, `/mcp`, the bundled slash commands and sub-agents, `claude mcp add --scope user`
+for other folders) and **other MCP clients** (the generic stdio configuration, marked as not tested); a feature table
+with a "Checked" column saying how each row was verified and which parts were *not re-checked*; the optional-components
+table (identical to `server/optional.mjs`, as the existing test requires); configuration; a documentation index;
+licence notes (Remotion, ffmpeg's own licence and H.264/AAC patents); contributing. The old README claimed "29 tools";
+the server has 33, and a test now checks the number. The README links the repository only as `OWNER/REPO`, in one
+place (the clone command), and CONTRIBUTING.md repeats it once.
+
+**docs/**
+- `architecture.md`: the four programs and how they talk (MCP stdio → HTTP → server → WebSocket → editor), every
+  folder, the life of an edit (choreography, undo, atomic ops, save, broadcast), timeline vs source seconds, the
+  agent's "eyes", the life of an export (engine choice, the plan of what is left out, jobs), the WebSocket messages,
+  the security model, optional components.
+- `project-format.md`: the project file, **format version 1** (new, see below), a real example (the project
+  `npm run example` builds, shortened), every field, all 35 edit operations, saved presets, the versioning rules and a
+  changelog.
+- `mcp-tools.md`: **generated from the running MCP server** by `scripts/gen-mcp-docs.ts` (all 33 tools with their
+  parameters, types, defaults and the instructions the server gives the model). A test fails when it is out of date.
+- `rendering.md`: how the ffmpeg renderer builds its graph, how the built-in graphics renderer draws on a canvas and
+  pipes RGBA frames into ffmpeg, the `Env` a draw function gets, and step-by-step recipes to **add your own graphic**,
+  **effect** and **preset**, plus the optional Remotion renderer.
+- `troubleshooting.md`: start-up failures, ports (including the ports Node's `fetch` refuses, the O2 open item),
+  connecting agents (including the "conflicting scopes" case found during this phase), encoders, drawtext, captions
+  without Whisper, Bengali and emoji, preview differences, newer project files, the Remotion browser hang, network use.
+
+**CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1), SECURITY.md, `.github/` issue forms (bug report,
+feature request) and a pull-request template.** CONTRIBUTING lists the checks to run for each kind of change and the
+rules that keep the project free and publishable (licences, assets, nothing private, truthful docs, temp files in
+`./.cache`). SECURITY.md states the real security model: no login, `127.0.0.1` by default, the API answers any origin,
+and reports go through GitHub's private vulnerability reporting.
+
+**The example project (`examples/first-edit`, `npm run example`).**
+- `scripts/example.ts` generates a 14 s 1920×1080 clip with ffmpeg's own generators (`gradients`, `mandelbrot`,
+  `testsrc2` with its source timecode, and an `aevalsrc` two-tone "voice" with two 1.6 s pauses). Nothing is
+  downloaded, so the clip has no third-party rights. It falls back to ffmpeg's MPEG-4 encoder if libx264 is missing.
+- It uses the running Studio server, or starts one on a free port, and **replays `edit.json` (17 MCP tool calls)
+  through the real MCP server** with the official MCP client: create the project, import, `remove_silences`,
+  `import_srt` (`captions.srt`, with one Bengali line), caption style, LUT and grade, title, progress bar, circle,
+  counter, kinetic text, zoom, music, two sound effects, `qa_check`, `view_frame`, `view_sheet`, `export_video`.
+- It checks the MP4 with ffprobe and prints where it is. Options: `--new-server`, `--name`, `--out`.
+
+**README pictures from the example only.** `scripts/demo-media.ts` makes `docs/media/demo.gif` (2.1 MB, the whole
+11.4 s export), `docs/media/example-frames.jpg` (four frames of it) and, with `CHROME` set, `docs/media/editor.png`
+(the editor with the example project open, at 4.6 s). For the screenshot it runs its own server with a scratch data
+folder in `./.cache`, refuses to save if the page text contains an absolute path, and hides the status bar's CPU load
+and memory size, which describe this computer. All three are recorded in THIRD-PARTY.md's asset table.
+
+**Project-file format version (new code).** The format had no version. Now:
+- `Project.formatVersion` (`PROJECT_FORMAT_VERSION = 1` in `shared/timeline.ts`), written on every save;
+- `shared/project-file.ts` `readProject()`: files without a version (format 0) are upgraded by filling missing fields
+  with defaults; files from a newer Studio are skipped with one readable line and left untouched; non-projects are
+  skipped with one line. The server loads every project file through it.
+
+**`mcp/server.mjs` (new).** A launcher that registers tsx from Studio's own `node_modules` and starts `mcp/index.ts`,
+so any MCP client can use `node /absolute/path/mcp/server.mjs` from any working directory. (`npx tsx mcp/index.ts`
+only works when started inside the repository.) `.mcp.json` now uses `node mcp/server.mjs`.
+
+**English UI and prompts (the O1 open item).**
+- The Storyboard pane and the review-notes UI were entirely in Bengali; both are now English, as is the message the
+  notes feature asks you to paste to the agent, and the automatic first chapter label (was Bengali, now "Intro").
+- The default texts of new graphics and captions in the inspector and menu (Bengali sample words) are now English.
+  Bengali still works everywhere; it is simply not the default text any more.
+- `.claude/` agents and commands: transcription now uses language `auto` (it was forced to Bengali) and falls back to
+  `import_srt` when `capabilities` says Whisper is missing; the Bengali trigger phrases are kept as examples next to
+  English ones.
+
+### Private things found and removed in this phase
+
+None of them are spelled out here, so this file does not leak them again.
+
+| Where | What | Fix |
+|---|---|---|
+| `web/StoryboardPane.tsx` | An empty-state text naming a numbered output folder of the owner's private production pipeline | Replaced by the real output location (`STORYBOARD_DIR/out/<date>/`) |
+| `web/Inspector.tsx` | A preset-name placeholder naming a numbered book series from the owner's own work | "e.g. Weekly tutorial series" |
+| `docs/media/editor.png` | The editor's status bar shows this computer's CPU load and memory size | Hidden in the screenshot by `scripts/demo-media.ts` |
+
+No name, e-mail address, key or token was found. The privacy scan found two placeholder paths I had written into the
+new docs (a made-up Linux home folder and a made-up Windows user folder); they are now `/path/to/studio/...`. The three pictures were checked with
+`strings` for paths and names (none), and viewed.
+
+### How it was verified (same machine as before: macOS on Apple Silicon, Node 24.13, Homebrew ffmpeg 9.0.2 without drawtext, no Whisper)
+
+- `npm run typecheck` exits 0. `npm test`: **63 of 63 pass** (50 before this phase). New tests:
+  - `tests/project-format.test.ts` (5): new projects carry the version; current files read unchanged; format-0 files
+    upgraded without touching the input; newer or invalid files give one readable error; and against the real server,
+    an old file is upgraded and saved with the version while a format-99 file is skipped and left untouched.
+  - `tests/example.test.ts`: `npm run example` end to end into `./.cache` (2 pauses cut, QA PASS, h264 1920×1080 + aac,
+    11.4 s by ffprobe, 5 captions, 3 segments, `formatVersion` 1).
+  - `tests/mcp-launcher.test.ts`: `node mcp/server.mjs` started **from the filesystem root** (outside the repository;
+    nothing is written there) lists the tools and answers `studio_overview` against a real server.
+  - `tests/docs.test.ts` (6): `docs/mcp-tools.md` matches the live server; every relative link and heading anchor in
+    the docs resolves; every `npm run` command mentioned exists; no repository URL other than `OWNER/REPO` (and two
+    third-party ones); the "33 tools" and "35 operations" in the README match the code; the README pictures exist.
+    Negative check: a scratch doc with a broken link, a missing heading, a missing npm script and an invented GitHub
+    URL made three of these tests fail; the file was then deleted.
+- **The example**: run several times on this machine (with its own server and against a running one); the output was viewed frame by
+  frame: title, circle around the disc, counter, karaoke captions including the Bengali line (shaped correctly),
+  kinetic text, zoom and progress bar are where they should be. Loudness of the export: −13.8 LUFS integrated.
+  The MPEG-4 fallback of the clip generator was forced once (with a non-existent encoder name in a scratch copy)
+  and produced a valid 14 s clip.
+- **The "add your own graphic" recipe** in `docs/rendering.md` was applied step by step to a scratch copy of the
+  repository: typecheck passed, the overlay tests (with the new `badge` added) passed, a PNG from `OverlayLayer` and a
+  frame from `ffmpegStill` over the example clip both showed the badge, with a Bengali word shaped correctly, and the
+  ffmpeg plan left nothing out. The preset recipe was applied too: it works, and `tests/presets.test.ts` then fails
+  until the new key is added to its list, which the doc now says.
+- **Fresh copy**: exactly the publishable files copied into `./.cache/o4/fresh`. `PORT=4187 npm start` installed 233
+  packages, built the editor and started in **5 s** (npm's download cache on this machine was already filled, so a new
+  machine will take longer). There: `PORT=4187 npm run example` finished in 23 s with the same result, `npm run
+  typecheck` passed, `npm test` passed 63 of 63, `npm run smoke` worked (with the expected one-line `transcribe`
+  error), and the editor answered 200.
+- **Claude Code**: `claude mcp list` run in a scratch folder with a `.mcp.json` pointing at `node .../mcp/server.mjs`
+  reported the server as "pending approval", so Claude Code reads the file and the command. I could not approve it
+  non-interactively without writing to the user's Claude Code settings outside this folder, so a full Claude Code
+  session with this repository's server was **not** run. In this repository's own folder, Claude Code also reported
+  "conflicting scopes", because this machine has another MCP server called `studio` registered for the user; the
+  troubleshooting page now covers that case.
+- `node scripts/privacy-scan.mjs`: 150 publishable files, **nothing found** (after the fix above). `node
+  scripts/licenses.mjs --check` passes.
+- `.claude` prompts and docs: every claim about a command, file, tool, option, default or number was checked against the
+  code; where I had guessed wrong, the docs were corrected (for example, the ffmpeg renderer normalises loudness in one
+  pass, not two; importing the first video overrides a preset's frame size).
+
+### Not verified / could not run
+
+- **Linux, WSL and Windows** were not run (no VM here). The README, troubleshooting page and install table say so. The
+  example's clip generator needs ffmpeg's `gradients` source; old ffmpeg versions were not tried.
+- **Other MCP clients** (Claude Desktop, Cursor, VS Code, …) were not tried. The README gives the generic stdio
+  configuration and says to check each client's documentation for where it goes.
+- **A full Claude Code session** with this repository's `.mcp.json` (see above). The bundled slash commands and agents
+  were edited but not run.
+- **The editor screenshot** was made in headless Brave only.
+- **Whisper**, the batch tool and review notes were not exercised in this phase (the feature table says so).
+- The README's "five minutes" was not timed on a new machine with an empty npm cache.
+
+### Open items
+
+1. **For the owner, before publishing:**
+   - fill in the copyright holder in `LICENSE` (from O3, still open);
+   - replace `[INSERT CONTACT METHOD]` in `CODE_OF_CONDUCT.md` with a real contact (I must not invent one);
+   - switch on GitHub's **private vulnerability reporting** in the repository settings, which `SECURITY.md` relies on,
+     or put another private contact there;
+   - replace `OWNER/REPO` (README clone command and CONTRIBUTING) once the repository exists.
+2. **Importing the first video overrides a preset's frame size.** `import_media` with `addToTimeline` sets the project
+   to the first video's size, even when the project was created with, say, the 9:16 `reel` preset. The docs describe
+   this and tell you to apply the preset after importing; changing the behaviour is a decision for later.
+3. **Saved user presets have no version number** (project files do now). Documented in `project-format.md`.
+4. **Unknown overlay types are stored silently** by `add_overlay` and not drawn. A validation step would help agents.
+5. The O1 items about publishing from a fresh git history and deleting the local tooling files (`OSS_BRIEF.md`,
+   `run-oss*.sh`, `opencode.json`, `logs/`) still stand. O5 still has to add CI (GitHub Actions) and
+   `release-checklist.md`; `npm test` already contains an end-to-end render (the example test).
+6. **Cleanup.** Deleted: `./.cache/o4` (fresh copy, scratch copy for the recipe, test renders and frames),
+   `./.cache/chrome-profile` and `./.cache/tmp` (headless browser), and the example's generated clip and output in
+   `examples/first-edit/` (git-ignored, made again by `npm run example`): about 500 MB in total. `.cache/private-terms.txt`
+   was kept. Outside this folder, as in earlier phases: `tsx` keeps its compile cache in the OS temp folder and npm its
+   download cache in the home folder; the headless browser was started with `TMPDIR` pointing into `./.cache`.

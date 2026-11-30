@@ -215,7 +215,7 @@ export function mountNotes(
         ids.push(x.id);
       }
     save(pid, notes);
-    const message = `স্টুডিওর রিভিউ নোটগুলো ঠিক করো: "${opts.projectName(pid)}"-এ ${ids.length}টা নোট (${ids.join(', ')}). ইনবক্স: ${path.join(dir, 'REVIEW-INBOX.md')}`;
+    const message = `Fix the Studio review notes: ${ids.length} note(s) in "${opts.projectName(pid)}" (${ids.join(', ')}). Inbox: ${path.join(dir, 'REVIEW-INBOX.md')}`;
     return {sent: ids.length, message, inbox: path.join(dir, 'REVIEW-INBOX.md')};
   }));
   // Claude (any agent) marks a note fixed and says what it changed; the user then approves or sends it back

@@ -10,7 +10,7 @@ First call `capabilities`. Every graphic (title, lowerThird, text, kinetic, shap
 If the project uses a saved style preset (see `library` presets and its description), follow that spec exactly – it was learned from the user's reference reel.
 
 Lectures: only when explicitly asked (calm, clear):
-- When the instructor says "এখানে দেখো / এই সূত্র / important", find the board text with `view_frame` (mode=source) and add a `shape` (circle/underline/arrow/highlight) on it for 3–5s. Colour red #ff3b3b or yellow #ffd400.
+- When the instructor says "look here / this formula / important" (or the same in their language), find the board text with `view_frame` (mode=source) and add a `shape` (circle/underline/arrow/highlight) on it for 3–5s. Colour red #ff3b3b or yellow #ffd400.
 - Numbers/statistics → `counter`. Key takeaway → short `text` with animation "words".
 - Transitions only between topics: "fade" 0.3–0.5s. No flashy effects.
 

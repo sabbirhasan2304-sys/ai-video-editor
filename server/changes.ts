@@ -21,7 +21,7 @@ const FIELD_NAME: Record<string, string> = {
 };
 const TIME = new Set(['start', 'end', 'srcStart', 'srcEnd', 'in', 'out', 'time', 'duration', 'fadeIn', 'fadeOut']);
 const RATIO = new Set(['contrast', 'saturation', 'vibrance', 'intensity', 'amount', 'opacity', 'volume', 'gain', 'highlights', 'shadows', 'vignette', 'grain', 'sharpen', 'temperature', 'tint', 'gamma', 'lift', 'mix']);
-const SKIP = new Set(['id', 'words', 'assetId', 'updatedAt', 'keyframes', 'points', 'fractions']);
+const SKIP = new Set(['id', 'formatVersion', 'words', 'assetId', 'updatedAt', 'keyframes', 'points', 'fractions']);
 const MAX = 10;
 
 const short = (v: unknown) => {

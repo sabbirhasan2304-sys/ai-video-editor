@@ -1,71 +1,182 @@
-# Studio — AI-agent video editor (v0.2)
+# Studio
 
-A video editor that AI agents (Claude or any MCP client) operate through an MCP server while you watch and edit
-alongside them in the browser. Each agent's cursor is shown live in the editor.
+**Studio is a video editor that an AI agent (Claude, or any client of the Model Context Protocol) edits through 33 MCP
+tools while you watch the same timeline in your browser and edit alongside it.**
 
 **Licence: MIT, and no paid dependency.** Studio's code is MIT ([LICENSE](LICENSE)). Everything the default install
 needs is free for everyone, companies included: Node.js, ffmpeg, and npm packages under MIT, ISC, BSD, Apache-2.0 or
 the SIL Open Font License (every one is listed with its licence in [THIRD-PARTY.md](THIRD-PARTY.md)). No sound, LUT,
 image or font file of unclear origin is bundled.
 
-**Remotion is an optional extra with its own, non-free licence.** Studio edits, previews and exports with its own
-ffmpeg renderer, and draws every title, lower third, kinetic text, shape, counter, card and caption style with its own
-built-in graphics renderer (a canvas in Node, no browser). [Remotion](https://www.remotion.dev) is needed only for
-Lottie animations and a few exact looks, and it is not installed unless you run `npm run remotion:install`. Remotion
-is **not** MIT and not open source: it is free for individuals and companies of up to three people; larger companies
-must buy a Remotion Company License (on 30 Nov 2026: $25 per seat per month, or $0.01 per render with a $100 monthly
-minimum; see https://www.remotion.dev/docs/license for current terms). See [Optional components](#optional-components).
+**Remotion is an optional extra with its own, non-free licence.** Studio edits, previews and exports with ffmpeg and
+draws every title, lower third, kinetic text, shape, counter, card and caption style with its own built-in graphics
+renderer (a canvas in Node, no browser). [Remotion](https://www.remotion.dev) is needed only for Lottie animations and
+a few exact looks, and it is not installed unless you run `npm run remotion:install`. Remotion is **not** MIT and not
+open source: it is free for individuals and companies of up to three people; larger companies must buy a Remotion
+Company License (on 30 Nov 2026: $25 per seat per month, or $0.01 per render with a $100 monthly minimum; see
+https://www.remotion.dev/docs/license for current terms). See [Optional components](#optional-components).
 
-```
-Browser editor  ◄── WebSocket ──►  Studio server (PORT)  ◄── HTTP ──  MCP server  ◄──  Claude + agent team
-(player, timeline, library,          project.json, undo,                 (eyes + hands)     cut · zoom · subs · color
- colour, captions, transcript,       ffmpeg analysis, Whisper,                              brand · mix · motion · qa
- swarm activity)                     ffmpeg renderer + built-in graphics
-                                     renderer (+ optional Remotion)
-```
+![The video `npm run example` makes: a generated test clip, cut, captioned, graded and with graphics](docs/media/demo.gif)
 
-## Quick start
+*Above: the video that `npm run example` renders, start to finish. The footage is a test clip ffmpeg generates (a
+colour gradient, a Mandelbrot zoom and a test pattern with a timecode), so it is not real footage; the pauses were cut,
+and the captions, grade, graphics, zoom and sounds were added through the MCP tools.*
 
-> Platform status: setup and start have been run on **macOS (Apple Silicon)** only. The Linux, WSL and
-> native Windows paths are written but **not yet tested**.
+## Contents
 
-You need **Node.js 22.12+** and **ffmpeg** (with ffprobe). Everything else is optional; see
-[Optional components](#optional-components).
+- [Status](#status) · [Install](#install) · [Your first edit in five minutes](#your-first-edit-in-five-minutes)
+- [Connect an AI agent](#connect-an-ai-agent): [Claude Code](#claude-code) · [other MCP clients](#other-mcp-clients)
+- [Features](#features) · [Optional components](#optional-components) · [Configuration](#configuration)
+- [Documentation](#documentation) · [Licence](#licence) · [Contributing](#contributing)
+
+## Status
+
+Version 0.2, an early release. Be aware of what has and has not been run:
+
+- **Platforms.** Setup, the tests and the example have been run on **macOS (Apple Silicon)** only. Linux, WSL and
+  native Windows have code paths and instructions but have **not been tested yet**.
+- **Agents.** The MCP server has been tested with the official MCP TypeScript client (the tests, `npm run example`,
+  `npm run smoke`). This repository's `.mcp.json` for Claude Code was not exercised in a full Claude Code session for
+  this release. Other MCP clients were not tried.
+- **Automatic captions** (Whisper) were not run in this release because no engine was installed on the test machine;
+  SRT import was. See [PROGRESS.md](PROGRESS.md) for everything that was run, phase by phase.
+
+## Install
+
+You need **Node.js 22.12 or newer** and **ffmpeg** (with ffprobe) on your PATH. Everything else is optional.
+
+| System | Node.js | ffmpeg |
+|---|---|---|
+| macOS | `brew install node` (or nodejs.org) | `brew install ffmpeg` |
+| Debian / Ubuntu / WSL | Node 22+ from nodejs.org or nvm | `sudo apt install ffmpeg` |
+| Fedora | Node 22+ from nodejs.org or nvm | `sudo dnf install ffmpeg` |
+| Windows | `winget install OpenJS.NodeJS.LTS` | `winget install Gyan.FFmpeg`, then open a new terminal |
 
 ```bash
-git clone https://github.com/OWNER/REPO.git studio && cd studio
-npm start            # first run: checks prerequisites, installs packages, builds the UI, creates ./studio-data
-                     # then open http://127.0.0.1:4000
+git clone https://github.com/OWNER/REPO.git studio
+cd studio
+npm start
 ```
 
-`npm run setup` (or `./setup.sh` on macOS/Linux/WSL, `setup.cmd` on Windows) does the same checks and install
-without starting the server; `npm run doctor` only checks prerequisites and tells you how to fix what is missing.
+On the first run `npm start` checks the prerequisites, runs `npm install`, builds the editor, creates `./studio-data`
+and starts the server. Open **http://127.0.0.1:4000**. (On the test machine, with npm's download cache already
+filled, this took 5 seconds; on a new machine npm first downloads about 230 packages.)
 
-Then open Claude Code in this folder (`.mcp.json` registers the `studio` MCP server):
-`/edit-lecture <video>`, `/make-reels 3`, `/thumbnail`, `/batch-lectures <folder>`.
+- `npm run doctor` only checks the prerequisites and prints how to fix anything missing.
+- `npm run setup` (or `./setup.sh`, `setup.cmd` on Windows) installs without starting.
+- If something goes wrong, see [docs/troubleshooting.md](docs/troubleshooting.md).
+
+## Your first edit in five minutes
+
+**1. Make the example video (one command; it took 10–25 seconds on the test machine):**
+
+```bash
+npm run example
+```
+
+This generates a 14-second test clip with ffmpeg, starts a Studio server (or uses the one you already have running),
+and replays [examples/first-edit/edit.json](examples/first-edit/edit.json) through the real MCP server: exactly the
+tool calls an agent makes. It cuts the two pauses, imports the captions from an SRT file, grades the picture, adds a
+title, a self-drawing circle, a counter, kinetic text, a progress bar, a zoom, music and sound effects, runs the
+quality check, looks at a rendered frame, exports, and checks the file with ffprobe:
+
+```text
+    remove_silences  cut 2 pauses, 2.6 s
+    qa_check         QA: PASS – 1 notes
+    export_video     done
+4/4 checking the result with ffprobe …
+    h264 1920x1080, aac audio, 11.4 s (source: 14.0 s)
+```
+
+The video is `examples/first-edit/output/first-edit.mp4`. Four of its frames:
+
+![Four frames of the example export: title card, circle and counter, captions, kinetic text](docs/media/example-frames.jpg)
+
+**2. Open it in the editor.** Run `npm start`, open http://127.0.0.1:4000 and pick **Example: first edit** in the
+project menu at the top. (If the server was already running, the example appears there live.)
+
+![The editor with the example project open](docs/media/editor.png)
+
+**3. Edit your own video with an agent.** Connect your agent ([below](#connect-an-ai-agent)), keep `npm start` running,
+and ask, for example:
+
+> Create a Studio project called "Demo", import /full/path/to/my-video.mp4, cut the silences, import captions from
+> /full/path/to/my-video.srt, add a title card for the first three seconds, and export it.
+
+The agent's edits appear in the editor as it makes them; you can undo any of them (Ctrl/Cmd+Z) or keep editing by
+hand. Without an installed Whisper engine, bring captions as an SRT file (or ask the agent to write them with
+`edit` → `add_caption`).
+
+## Connect an AI agent
+
+The MCP server is `mcp/server.mjs`. It talks to the Studio server over HTTP, so **`npm start` must be running** while
+the agent works. It finds the Studio server at `http://127.0.0.1:4000`, or at `STUDIO_URL` (or `PORT`) from the
+environment or `.env`.
+
+### Claude Code
+
+This repository contains a project `.mcp.json` that registers the server as `studio`:
+
+```json
+{"mcpServers": {"studio": {"command": "node", "args": ["mcp/server.mjs"]}}}
+```
+
+1. Start Studio: `npm start`.
+2. In another terminal, start `claude` **in this folder**. Claude Code asks once whether to use the project's MCP
+   server `studio`; approve it. `/mcp` shows whether it is connected.
+3. Ask for an edit, or use the bundled slash commands and sub-agents in [`.claude/`](.claude):
+   `/edit-lecture <video>` (clean edit of a talk or lesson), `/make-reels 3`, `/reel-style <reference> <name>`,
+   `/thumbnail`, `/batch-lectures <folder>`. The sub-agents (cut, subs, color, zoom, motion, mix, brand, qa) each work
+   under their own name, so you see a separate cursor for each in the editor.
+
+To use Studio from Claude Code in **other** folders, register it for your user with an absolute path:
+
+```bash
+claude mcp add --scope user studio -- node /absolute/path/to/studio/mcp/server.mjs
+```
+
+### Other MCP clients
+
+Any client that can start a **stdio** MCP server can use Studio. The command is `node` and the only argument is the
+absolute path of `mcp/server.mjs`; it works from any working directory. Many clients (for example Claude Desktop and
+Cursor) take this shape in their MCP configuration file:
+
+```json
+{
+  "mcpServers": {
+    "studio": {
+      "command": "node",
+      "args": ["/absolute/path/to/studio/mcp/server.mjs"],
+      "env": {"STUDIO_URL": "http://127.0.0.1:4000"}
+    }
+  }
+}
+```
+
+Where that file lives, and whether the top-level key is `mcpServers` or something else, depends on the client: check its
+documentation. These clients were not tested for this release. The tools work the same in every client; the
+`.claude/` agents and slash commands are Claude Code features, but they are plain Markdown prompts you can reuse
+elsewhere. The full tool list with parameters is in [docs/mcp-tools.md](docs/mcp-tools.md).
 
 ## Features
 
-| Area | What you get |
-|---|---|
-| **Timeline** | Magnetic main track, split (S), trim, ripple cut of I/O range (X), drag-to-reorder, snapping (Alt = off), markers & chapters, 200-step undo, lanes: GFX (auto-stacked rows) · VIDEO · ZOOM · CAPTIONS · MUSIC · SFX |
-| **Drag & drop** | Media pool → any lane (clip / B-roll / music / SFX / Lottie), effects & transitions → clips, move text/images and captions directly on the preview |
-| **Source monitor** | Watch raw takes, mark IN/OUT, insert at playhead / append / use as B-roll |
-| **Transcript editing** | Click a word to jump, select words and cut – the video is cut with them; one-click filler-word removal |
-| **Zoom** | Eased zooms onto any point, anchored to the footage (survive cuts); the export zooms from a supersampled frame (sharp on 4K sources) |
-| **Captions** | Whisper (optional: mlx / faster / openai / whisper.cpp) with word timing, or SRT import; 19 styles: Classic, Karaoke, Lime Gradient, Stagger Stack, One-word, Word box, Bold outline, Neon, Minimal, Lecture bar, Underline, Gradient, 3D shadow, Reveal, Bounce, Duo, Glass, Tag, Focus; Bengali shaped correctly; SRT in/out |
-| **Motion graphics** | Drawn by the built-in renderer: title card, lower third, text (fade/pop/slide/typewriter/word-by-word), **kinetic typography**, self-drawing **arrows / circles / underlines / boxes / highlighter / ✓ / ✗**, counters (Bengali digits), progress bar, subscribe button, stat / comment / post cards, icon badges, network, growth chart, image/video picture-in-picture with frame. **Lottie** (After Effects/Bodymovin, LottieFiles) needs the optional Remotion renderer |
-| **Effects** | Blur, B&W, sepia, film grain, glow, RGB split, Ken Burns, camera shake, punch-in, cinema bars, mirror, VHS; constant speed 0.25–4× |
-| **Speed ramps** | Smooth eased speed curves inside a clip (0.1–16×), 7 presets (fast-forward board writing, slow-mo hit, ramp up/down, whoosh in/out, fast–slow–fast), draggable curve editor; frame-accurate; survive cuts |
-| **QA** | Automatic quality check: cuts inside words, flash cuts, leftover pauses, fast/long captions, overlapping graphics, soft zooms, voice/music levels – with one-click fixes |
-| **Transitions** | fade, dip, slide, wipe, zoom, whip (motion blur), flash, light leak (with handles) |
-| **Colour** | Lift/Gamma/Gain wheels, exposure, contrast, saturation, temperature, tint, vignette, per-clip grades, **3D LUTs with intensity** (9 built-in incl. **Sony S-Log3 → Rec.709**, import any .cube), live waveform / vectorscope / histogram |
-| **Audio** | **Enhance voice** (denoise, de-ess, compressor, presence EQ, −16 LUFS), loudness meters, music beds & 11 sound effects (generated, royalty-free), ducking under speech, export at −14 LUFS |
-| **Presets** | Lecture 16:9, Reel 9:16, Feed 1:1, Ad 4:5, Cinematic + **your own presets / series templates** (format, captions, grade, LUT, brand, intro/outro graphics) |
-| **Clipper** | I/O range → 🎬 Make reel (new 9:16 project with captions, zooms, graphics) |
-| **Output** | MP4 export with the **ffmpeg renderer** and the built-in graphics renderer (default) or the optional Remotion engine, thumbnails with titles, YouTube chapters, SRT, **batch processing** |
-| **Big files** | 720p editing proxies for 4K footage (preview smooth, export from original) |
-| **AI** | MCP server with 29 tools; agents in `.claude/agents`: cut, zoom, subs, color, brand, mix, motion, qa; commands `/edit-lecture` (clean class edit), `/reel-style` (learn a style from a reference reel), `/make-reels`, `/thumbnail`, `/batch-lectures` |
+"Checked" says how each row was last verified for this release: `tests` = `npm test`, `example` = `npm run example`,
+"check scripts" and "browser check" = the end-to-end scripts in `scripts/` that were run during the open-source work.
+The details are in [PROGRESS.md](PROGRESS.md). Parts marked *not re-checked* come from the earlier private version of
+Studio and were not run again for this release.
+
+| Area | What you get | Checked |
+|---|---|---|
+| **Timeline** | Magnetic main track; split (S), trim, ripple-cut an I/O range (X), drag to reorder, snapping, markers and chapters, 200-step undo; lanes for graphics, B-roll, video, zoom, captions, music and sound effects | tests, example, browser check |
+| **Agents** | 33 MCP tools: look (rendered frames, contact sheets, scopes, transcript), analyse (silences, scenes, loudness), edit (one `edit` tool with 35 operations), QA, export. Each agent has its own cursor and activity line in the editor. Review notes: pin a note on a frame, send it to the agent, check its fix | tests, example; review notes *not re-checked* |
+| **Cutting** | Silence removal, transcript editing (select words to cut them), filler-word removal, speed 0.25–4× and eased speed ramps (7 presets) | tests, check scripts, example; transcript editing in the editor *not re-checked* |
+| **Captions** | SRT import and export; automatic captions with an optional Whisper engine; 19 caption styles; Bengali text shaped correctly (checked against HarfBuzz) | tests, example (SRT); Whisper not run |
+| **Graphics** | Drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, self-drawing arrow / circle / underline / box / highlighter / tick / cross, counters (Bengali digits too), progress bar, subscribe button, stat / comment / post cards, icon badges, network and growth scenes, picture-in-picture | tests, example, Remotion comparison |
+| **Zoom and effects** | Eased zooms anchored to the footage (they follow cuts), Ken Burns, blur, black and white, sepia, grain, glow, RGB split, punch-in, cinema bars, mirror; transitions fade, dip and flash (slide, wipe, zoom, whip and light leak need Remotion) | tests, check scripts |
+| **Colour** | Lift / gamma / gain, exposure, contrast, saturation, temperature, tint, vignette, per-clip grades, 9 generated 3D LUTs (including S-Log3 → Rec.709) and your own `.cube` files; waveform, vectorscope, histogram | check scripts, example; `.cube` import *not re-checked* |
+| **Audio** | Voice clean-up (denoise, de-ess, compressor, EQ), loudness meters, 11 generated sound effects and 2 music beds, ducking under speech, export at −14 LUFS | check scripts, example (−13.8 LUFS measured) |
+| **Formats** | Presets for 16:9, 9:16, 1:1, 4:5 and a cinematic grade; save your own presets; clip a range into a new 9:16 project | tests |
+| **Output** | MP4 (H.264 + AAC) with the ffmpeg renderer, SRT, thumbnails, YouTube chapter lists, batch processing; 720p proxies for smooth editing of 4K | tests, example, check scripts (thumbnails); batch processing *not re-checked* |
 
 ## Optional components
 
@@ -90,98 +201,70 @@ the graphics renderer draws with). This table (kept in step with `server/optiona
 | Storyboard workspace (a separate Remotion project you point STORYBOARD_DIR at) | Remotion (optional, not MIT) | off; the Storyboard tab says how to turn it on |
 | Automatic captions (speech to text) | Python + a Whisper engine (optional) | import an SRT file (editor: Import SRT button; agents: the import_srt tool) |
 
-In the editor, a feature whose component is missing is greyed out; clicking it shows one line saying why and how to
-enable it. Agents get the same line from the API and can call the `capabilities` tool. `npm run doctor` lists what is
-installed.
+In the editor, a feature whose component is missing is greyed out; clicking it says why and how to enable it. Agents
+get the same line from the `capabilities` tool. `npm run doctor` lists what is installed.
 
-**Remotion** (optional, not MIT - see the licence note at the top):
+**Whisper** (optional): install Python 3 and one engine: `pip install faster-whisper`, or `mlx-whisper` on Apple
+Silicon, or whisper.cpp with `WHISPER_CLI` and `WHISPER_CPP_MODEL`. Restart Studio.
+
+**Remotion** (optional, **not MIT**: free for individuals and companies of up to three people, paid for larger
+companies; read https://www.remotion.dev/docs/license before you install it for work):
 
 ```bash
 npm run remotion:install   # installs the pinned versions from remotion/package.json into remotion/node_modules
 npm run remotion:status
-npm run remotion:remove    # back to the ffmpeg-only setup
+npm run remotion:remove    # back to the default, Remotion-free setup
 ```
 
-Restart Studio afterwards; `npm start` rebuilds the editor so it includes the Remotion preview. With Remotion
-installed, ffmpeg exports still draw graphics with the built-in renderer and ask Remotion only for Lottie animations;
-set `STUDIO_GRAPHICS=remotion` to have Remotion draw all graphics instead (captions stay with the built-in renderer).
-Remotion renders in a headless Chrome that it downloads on first use. If that browser hangs on your system (it did on
-the macOS machine this was tested on), point `REMOTION_BROWSER` at an installed Chromium-based browser.
-`STUDIO_REMOTION=off` switches an installed Remotion off without removing it.
-
-**Whisper** (optional): install Python 3 and one engine (`pip install faster-whisper`, or `mlx-whisper` on Apple
-Silicon, or whisper.cpp with `WHISPER_CLI` / `WHISPER_CPP_MODEL`). Without one, import captions from an SRT file.
-
-## Export engines
-
-* **ffmpeg** (default, needs nothing else): one ffmpeg run renders any edit - several clips in any order, speed changes
-  and speed ramps (in short constant-speed steps), per-clip grade and LUT, zooms and Ken Burns from a supersampled
-  frame, effects, fades, B-roll, video picture-in-picture, logo, and the audio mix with ducking and loudness
-  normalisation. Titles, lower thirds, text, kinetic typography, shapes, counters, progress bar, subscribe button,
-  cards, picture frames and captions are drawn frame by frame by the **built-in graphics renderer**
-  (`server/overlay`, on a canvas from [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas), MIT; Bengali is
-  shaped by HarfBuzz inside it) and piped into ffmpeg as raw frames. It also renders the frames agents look at. Before
-  and after an export it lists anything it left out or simplified.
-* **full (Remotion)** (optional): frame-exact render of everything in a headless browser, including Lottie.
-* **auto** uses ffmpeg, unless Remotion is installed and ffmpeg would leave something out or simplify it.
-
-The editor's built-in preview draws graphics and captions with the same code (`shared/overlay`) on a browser canvas.
+Restart Studio afterwards. Remotion renders in a headless Chrome that it downloads on first use; if that browser hangs,
+point `REMOTION_BROWSER` at an installed Chromium-based browser. `STUDIO_REMOTION=off` ignores an installed Remotion.
 
 ## Configuration
 
-Nothing is hard-coded: every path, port and program comes from environment variables, or from a `.env` /
-`.env.local` file in the repository folder (copy `.env.example`). Relative paths are relative to the repository.
+Every path, port and program comes from environment variables or from a `.env` / `.env.local` file in the repository
+folder (copy [.env.example](.env.example), which documents every setting). The ones you are most likely to change:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `STUDIO_DATA` | `./studio-data` | projects, proxies, thumbnails, exports, library (created on first run) |
+| `STUDIO_DATA` | `./studio-data` | projects, proxies, thumbnails, exports and the generated library |
 | `PORT` | `4000` | server port |
-| `STUDIO_HOST` | `127.0.0.1` | interface the server listens on (`0.0.0.0` = your network; there is no login) |
+| `STUDIO_HOST` | `127.0.0.1` | interface to listen on. `0.0.0.0` opens it to your network: **there is no login**, so only do that on a network you trust |
 | `STUDIO_URL` | `http://127.0.0.1:$PORT` | where the MCP server finds the Studio server |
-| `WEB_PORT` | `5173` | Vite dev server port (`npm run dev`) |
-| `STUDIO_TMP` | `$STUDIO_DATA/tmp` | scratch files while rendering |
-| `STUDIO_BUNDLE_DIR` | `./.cache/remotion-bundle` | Remotion bundle cache (optional Remotion only) |
-| `STUDIO_REMOTION` | on when installed | `off` = ignore an installed Remotion (behave as if it were not installed) |
-| `STUDIO_GRAPHICS` | `builtin` | `remotion` = the optional Remotion renderer draws the graphics of ffmpeg exports (needs Remotion installed; otherwise the built-in renderer is used) |
 | `FFMPEG`, `FFPROBE` | `ffmpeg`, `ffprobe` | programs on your PATH, or full paths |
-| `PYTHON` | `python3` (`python` on Windows) | Python with a Whisper engine installed |
-| `WHISPER_MODEL` | `large-v3` | Whisper model for the Python engines |
-| `WHISPER_CLI`, `WHISPER_CPP_MODEL` | `whisper-cli`, `$STUDIO_DATA/models/ggml-large-v3-turbo.bin` | optional whisper.cpp engine |
-| `STUDIO_ASR_SCRIPT` | – | optional custom transcription script (see `server/transcribe.py`) |
-| `FAST_ENCODER` | `h264_videotoolbox` on macOS, `libx264` elsewhere | video encoder for the ffmpeg renderer and proxies |
-| `X264_PRESET` | `fast` | x264 preset when libx264 is used |
-| `STUDIO_NO_PROXIES` | – | `1` disables 720p proxies |
-| `REMOTION_BROWSER` | auto-download | browser for the optional Remotion renderer |
-| `RENDER_GL` | `angle` (macOS/Windows) / `swangle` (Linux) | WebGL backend (needed for LUTs) |
-| `RENDER_CONCURRENCY` | auto | Remotion render threads |
-| `STORYBOARD_DIR`, `STORYBOARD_PORT` | off, `3123` | optional external Remotion storyboard project |
+| `FAST_ENCODER` | `h264_videotoolbox` on macOS, `libx264` elsewhere | H.264 encoder for exports and proxies |
+| `PYTHON` | `python3` (`python` on Windows) | Python with a Whisper engine |
 
-## Layout
+## Documentation
 
-```
-shared/    data model (types), timeline maths (speed-aware), ops (every edit), presets, fonts;
-           overlay/ = the built-in graphics renderer's drawing code (graphics, 19 caption styles, animation maths),
-           plain canvas 2D, used by both the export and the editor preview
-remotion/  OPTIONAL Remotion renderer: own package.json, composition, motion graphics, WebGL LUT, exact preview
-server/    config.mjs (all settings), prereqs.mjs, optional.mjs (optional components + feature table), REST + WebSocket
-           server, ffrender.ts (ffmpeg renderer), overlay/ (built-in graphics renderer: fonts + frames piped to
-           ffmpeg), render.ts (optional Remotion), ffmpeg helpers, Whisper bridge, library
-mcp/       MCP server = Claude's tools
-web/       editor UI (React): timeline, inspector, library, transcript, source monitor, built-in preview
-scripts/   setup.mjs (setup/doctor), start.mjs (npm start), remotion.mjs (optional Remotion), typecheck.mjs,
-           privacy-scan.mjs, licenses.mjs (THIRD-PARTY.md tables), no-remotion-check.ts and preview-check.ts (end-to-end checks), bangla-shaping-check.ts
-           and overlay-gallery.ts (the graphics renderer), gen-icons.mjs (icon outlines from Lucide), dev test scripts
-tests/     unit + start-up tests (npm test), including the Bengali shaping proof (shaping.test.ts)
-.claude/   agent team + slash commands
-```
+| Document | What is in it |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | How the server, the MCP server, the editor and the renderers fit together; the life of an edit and of an export |
+| [docs/project-format.md](docs/project-format.md) | The project file (format version 1), field by field, and every edit operation |
+| [docs/mcp-tools.md](docs/mcp-tools.md) | All 33 MCP tools with their parameters (generated from the code) |
+| [docs/rendering.md](docs/rendering.md) | How the ffmpeg renderer and the built-in graphics renderer work, and how to add your own graphic or preset |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Problems people are likely to hit, and fixes |
+| [examples/first-edit](examples/first-edit) | The example project |
 
 ## Licence
 
-Studio is MIT-licensed ([LICENSE](LICENSE)). [THIRD-PARTY.md](THIRD-PARTY.md) lists every dependency, font and
-bundled asset with its licence and why it is needed, and flags anything copyleft or commercial; `npm run licenses`
-regenerates its package tables from the lock files. `npm run build` writes the licence texts of everything bundled
-into the editor (including the fonts) to `dist/THIRD-PARTY-LICENSES.txt`.
+Studio is MIT-licensed ([LICENSE](LICENSE)). [THIRD-PARTY.md](THIRD-PARTY.md) lists every dependency, font and bundled
+asset with its licence and why it is needed, and flags anything copyleft or commercial; `npm run licenses` regenerates
+its package tables from the lock files, and `npm run build` writes the licence texts of everything bundled into the
+editor to `dist/THIRD-PARTY-LICENSES.txt`. The pictures in `docs/media/` were made from the example project only, by
+`scripts/demo-media.ts`.
 
-The only commercial component is the **optional** Remotion renderer: it is **not** MIT-licensed, it is free for
-individuals and for companies of up to three people, and larger companies need a paid Remotion licence. See
-https://www.remotion.dev/docs/license before you install it for use at work. Studio works without it.
+Two things outside Studio's code deserve a note:
+
+- **Remotion** (optional) is not MIT: free for individuals and companies of up to three people, paid for larger
+  companies. Studio works without it.
+- **ffmpeg** is not bundled; you install it yourself. Its licence (LGPL, or GPL for builds with `--enable-gpl`, which
+  includes most builds with libx264) and the patent situation of H.264/AAC in your country apply to your ffmpeg, not to
+  Studio's code. See THIRD-PARTY.md.
+
+This is not legal advice.
+
+## Contributing
+
+Bug reports, fixes and new graphics are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) (setup, tests, how to add a
+graphic, the privacy and licence rules), follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security problems
+privately as described in [SECURITY.md](SECURITY.md).

@@ -15,7 +15,7 @@ type Status = 'open' | 'sent' | 'fixed' | 'approved' | 'reopened';
 export interface Note {id: string; projectId: string; time: number; t2?: number | null; x: number; y: number; region?: number[] | null; text: string; say?: string | null; status: Status; images: {frame?: string; annotated?: string; crop?: string; end?: string}; resolvedBy?: string; resolution?: string}
 type Tour = {ids: string[]; i: number; before: boolean; ok: number; again: number};
 
-const STATUS_TEXT: Record<Status, string> = {open: 'খোলা', sent: 'Claude-এর কাছে', fixed: 'ঠিক করেছে, চেক বাকি', approved: 'ঠিক আছে ✓', reopened: 'আবার পাঠাতে হবে'};
+const STATUS_TEXT: Record<Status, string> = {open: 'open', sent: 'with the agent', fixed: 'fixed, needs your check', approved: 'approved ✓', reopened: 'send again'};
 const imgUrl = (f?: string) => (f ? `/notes-img/${f}` : '');
 
 export function useNotesSync() {
@@ -154,7 +154,7 @@ export function NotesLayer() {
       onPointerUp={up}
     >
       {tour?.before && tourNote?.images.frame && <img className="before-img" src={imgUrl(tourNote.images.frame)} alt="" />}
-      {tour?.before && <div className="before-tag">আগে</div>}
+      {tour?.before && <div className="before-tag">Before</div>}
       <canvas ref={canvas} className="draw-canvas" />
       {visible.map((n) => (
         <div key={n.id} className={`pin ${n.status}`} style={{left: `${n.x * 100}%`, top: `${n.y * 100}%`}} onPointerDown={(e) => e.stopPropagation()}>
@@ -171,13 +171,13 @@ export function NotesLayer() {
           <span>+</span>
           <form className={`pin-form ${draft.x > 0.55 ? 'left' : ''}`} onSubmit={(e) => (e.preventDefault(), save())}>
             <div className="muted small">
-              {draft.t2 != null ? `রেঞ্জ ${fmt(draft.time)}–${fmt(draft.t2)}` : fmt(draft.time)} · {draft.strokes.length ? `${draft.strokes.length}টা দাগ (আরও আঁকতে পারেন)` : 'টেনে টেনে দাগ দিয়েও দেখাতে পারেন'}
+              {draft.t2 != null ? `range ${fmt(draft.time)}–${fmt(draft.t2)}` : fmt(draft.time)} · {draft.strokes.length ? `${draft.strokes.length} stroke(s) (you can draw more)` : 'you can also drag to draw on the frame'}
             </div>
             <textarea
               autoFocus
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="এখানে কী বদলাতে হবে? যেমন: লেখাটা আরেকটু বড় করো আর ওপরে তোলো"
+              placeholder="What should change here? e.g. make this text a bit bigger and move it up"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), save());
                 if (e.key === 'Escape') cancel();
@@ -185,10 +185,10 @@ export function NotesLayer() {
               }}
             />
             <div className="row">
-              {draft.strokes.length > 0 && <button type="button" className="ghost" onClick={() => setDraft({...draft, strokes: draft.strokes.slice(0, -1)})}>শেষ দাগ মুছো</button>}
+              {draft.strokes.length > 0 && <button type="button" className="ghost" onClick={() => setDraft({...draft, strokes: draft.strokes.slice(0, -1)})}>Undo last stroke</button>}
               <span style={{flex: 1}} />
-              <button type="button" className="ghost" onClick={cancel}>বাতিল</button>
-              <button type="submit" className="primary" disabled={!text.trim()}>নোট রাখো</button>
+              <button type="button" className="ghost" onClick={cancel}>Cancel</button>
+              <button type="submit" className="primary" disabled={!text.trim()}>Add note</button>
             </div>
           </form>
         </div>
@@ -215,7 +215,7 @@ export function NotesButton() {
     } catch {
       copied = false;
     }
-    setSent(copied ? `${r.sent}টা নোট পাঠানো হলো। Claude-এর চ্যাটে পেস্ট করুন (মেসেজ কপি করা আছে)।` : `${r.sent}টা নোট পাঠানো হলো। Claude-এর চ্যাটে লিখুন: ${r.message}`);
+    setSent(copied ? `${r.sent} note(s) sent. Paste into your agent's chat (the message is on the clipboard).` : `${r.sent} note(s) sent. Tell your agent: ${r.message}`);
   };
   const startTour = () => {
     const ids = [...fixed].sort((a, b) => a.time - b.time).map((n) => n.id);
@@ -226,25 +226,25 @@ export function NotesButton() {
   };
   return (
     <>
-      <button className={mode ? 'on' : ''} onClick={() => set({commentMode: !mode})} title="ফ্রেমে ক্লিক করে পিন, টেনে দাগ। In/Out মার্ক দেওয়া থাকলে পুরো রেঞ্জের নোট হবে।">
-        <MessageSquarePlus size={12} /> কমেন্ট
+      <button className={mode ? 'on' : ''} onClick={() => set({commentMode: !mode})} title="Click the frame to pin a note, drag to draw. With In/Out marks set, the note covers the whole range.">
+        <MessageSquarePlus size={12} /> Comment
       </button>
-      <button className={open ? 'on' : ''} onClick={() => setOpen((v) => !v)} title="সব নোট">
-        <MessageSquare size={12} /> {notes.length ? `${toSend} নতুন${waiting ? ` · ${waiting} Claude-এর কাছে` : ''}${fixed.length ? ` · ${fixed.length} চেক বাকি` : ''}` : 'নোট'}
+      <button className={open ? 'on' : ''} onClick={() => setOpen((v) => !v)} title="All notes">
+        <MessageSquare size={12} /> {notes.length ? `${toSend} new${waiting ? ` · ${waiting} with the agent` : ''}${fixed.length ? ` · ${fixed.length} to check` : ''}` : 'Notes'}
       </button>
       {fixed.length > 0 && (
-        <button className="primary" onClick={startTour} title="Claude-এর ঠিক করা নোটগুলো একটা একটা করে দেখো">
-          <ListChecks size={12} /> ফিক্স চেক ({fixed.length})
+        <button className="primary" onClick={startTour} title="Check the notes the agent fixed, one by one">
+          <ListChecks size={12} /> Check fixes ({fixed.length})
         </button>
       )}
       {open && (
         <div className="notes-panel" onClick={(e) => e.stopPropagation()}>
           <div className="np-head">
-            রিভিউ নোট
+            Review notes
             <button className="ghost icon" onClick={() => setOpen(false)}><X size={13} /></button>
           </div>
           <div className="np-list">
-            {notes.length === 0 && <p className="muted small">"কমেন্ট" চালু করে ফ্রেমের যেখানে সমস্যা সেখানে ক্লিক করুন, বা টেনে দাগ দিন।</p>}
+            {notes.length === 0 && <p className="muted small">Turn on "Comment", then click the frame where something is wrong, or drag to draw on it.</p>}
             {[...notes].sort((a, b) => a.time - b.time).map((n) => (
               <div key={n.id} className={`np-item ${n.status}`} onClick={() => seek(n.time)}>
                 {(n.images.crop || n.images.annotated || n.images.frame) && <img src={imgUrl(n.images.crop || n.images.annotated || n.images.frame)} alt="" />}
@@ -255,14 +255,14 @@ export function NotesButton() {
                   {n.resolution && <div className="pin-res">↳ {n.resolvedBy}: {n.resolution}</div>}
                 </div>
                 <div className="np-act" onClick={(e) => e.stopPropagation()}>
-                  {n.status !== 'approved' && <button className="ghost icon" title="ঠিক আছে" onClick={() => api('POST', `/api/notes/${n.id}/update`, {status: 'approved'})}><Check size={12} /></button>}
-                  <button className="ghost icon" title="মুছে ফেলো" onClick={() => api('POST', `/api/notes/${n.id}/delete`, {})}><Trash2 size={12} /></button>
+                  {n.status !== 'approved' && <button className="ghost icon" title="Approve" onClick={() => api('POST', `/api/notes/${n.id}/update`, {status: 'approved'})}><Check size={12} /></button>}
+                  <button className="ghost icon" title="Delete" onClick={() => api('POST', `/api/notes/${n.id}/delete`, {})}><Trash2 size={12} /></button>
                 </div>
               </div>
             ))}
           </div>
           {sent && <div className="np-sent"><Copy size={12} /> {sent}</div>}
-          <button className="primary np-send" disabled={!toSend} onClick={send}><Send size={13} /> {toSend ? `${toSend}টা নোট Claude-কে পাঠাও` : 'পাঠানোর মতো নোট নেই'}</button>
+          <button className="primary np-send" disabled={!toSend} onClick={send}><Send size={13} /> {toSend ? `Send ${toSend} note(s) to the agent` : 'No notes to send'}</button>
         </div>
       )}
     </>
@@ -285,12 +285,12 @@ export function TourBar() {
     setWhy(null);
   };
   const finish = (t: Tour) => {
-    set({tour: null, error: `চেক শেষ: ${t.ok}টা ঠিক আছে${t.again ? `, ${t.again}টা আবার পাঠাতে হবে ("Claude-কে পাঠাও")` : ''}`});
+    set({tour: null, error: `Check finished: ${t.ok} approved${t.again ? `, ${t.again} to send again ("Send … to the agent")` : ''}`});
     setTimeout(() => set({error: null}), 6000);
   };
   const verdict = async (status: 'approved' | 'reopened', reason?: string) => {
     if (!n) return go(tour.i + 1);
-    await api('POST', `/api/notes/${n.id}/update`, {status, ...(reason ? {why: reason, text: `${n.text}\n— এখনো আছে: ${reason}`} : {})});
+    await api('POST', `/api/notes/${n.id}/update`, {status, ...(reason ? {why: reason, text: `${n.text}\n— still there: ${reason}`} : {})});
     const t = {...tour, ok: tour.ok + (status === 'approved' ? 1 : 0), again: tour.again + (status === 'reopened' ? 1 : 0)};
     set({tour: t});
     if (t.i + 1 >= t.ids.length) finish(t);
@@ -298,29 +298,29 @@ export function TourBar() {
   };
   return (
     <div className="tour-bar">
-      <b>চেক {tour.i + 1}/{tour.ids.length}</b>
+      <b>Check {tour.i + 1}/{tour.ids.length}</b>
       <span className="tnote">
-        {n ? n.text : '(নোট নেই)'}
+        {n ? n.text : '(note missing)'}
         {n?.resolution && <span className="treply"> · {n.resolvedBy}: {n.resolution}</span>}
       </span>
       <span style={{flex: 1}} />
       {why === null ? (
         <>
-          <button className={tour.before ? 'on' : ''} disabled={!n?.images.frame} onClick={() => set({tour: {...tour, before: !tour.before}})} title="নোট লেখার সময়ের ফ্রেম ⇄ এখনকার ফ্রেম">
-            <RotateCcw size={12} /> আগে ⇄ এখন
+          <button className={tour.before ? 'on' : ''} disabled={!n?.images.frame} onClick={() => set({tour: {...tour, before: !tour.before}})} title="The frame when the note was written ⇄ the frame now">
+            <RotateCcw size={12} /> Before ⇄ now
           </button>
-          <button className="primary" onClick={() => verdict('approved')}><Check size={12} /> ঠিক আছে</button>
-          <button className="danger" onClick={() => setWhy('')}>এখনো আছে…</button>
+          <button className="primary" onClick={() => verdict('approved')}><Check size={12} /> Approve</button>
+          <button className="danger" onClick={() => setWhy('')}>Still there…</button>
         </>
       ) : (
         <form onSubmit={(e) => (e.preventDefault(), why.trim() && verdict('reopened', why.trim()))} style={{display: 'flex', gap: 6}}>
-          <input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} placeholder="কী এখনো ভুল আছে? Enter" onKeyDown={(e) => e.stopPropagation()} />
-          <button type="button" className="ghost" onClick={() => setWhy(null)}>বাতিল</button>
+          <input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} placeholder="What is still wrong? Enter" onKeyDown={(e) => e.stopPropagation()} />
+          <button type="button" className="ghost" onClick={() => setWhy(null)}>Cancel</button>
         </form>
       )}
       <button className="ghost icon" onClick={() => go(tour.i - 1)}><ChevronLeft size={13} /></button>
       <button className="ghost icon" onClick={() => go(tour.i + 1)}><ChevronRight size={13} /></button>
-      <button className="ghost" onClick={() => finish(tour)}>শেষ</button>
+      <button className="ghost" onClick={() => finish(tour)}>Done</button>
     </div>
   );
 }

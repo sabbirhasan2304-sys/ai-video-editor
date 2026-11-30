@@ -1,5 +1,8 @@
 import type {Caption, ColorGrade, Project, Segment, Zoom, CaptionStyle, Brand} from './types';
 
+/** Version of the project-file format this code reads and writes (docs/project-format.md). */
+export const PROJECT_FORMAT_VERSION = 1;
+
 export const NEUTRAL_GRADE: ColorGrade = {
   exposure: 0,
   contrast: 1,
@@ -36,6 +39,7 @@ export const DEFAULT_BRAND: Brand = {
 
 export function emptyProject(id: string, name: string): Project {
   return {
+    formatVersion: PROJECT_FORMAT_VERSION,
     id,
     name,
     width: 1920,
