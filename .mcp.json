@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "studio": {
+      "command": "npx",
+      "args": ["tsx", "mcp/index.ts"],
+      "env": {"STUDIO_URL": "http://localhost:4000"}
+    }
+  }
+}
