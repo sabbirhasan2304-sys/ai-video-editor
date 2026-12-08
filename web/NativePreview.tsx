@@ -10,6 +10,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {Asset, ColorGrade, Effect, Overlay, Project} from '../shared/types';
 import {layoutSegments, mergeGrade, placedZooms, projectDuration, speedAt, timelineToSource, type PlacedSegment} from '../shared/timeline';
 import {FONT_WEIGHTS, FONTS} from '../shared/fonts';
+import {shakeOffset} from '../shared/shake';
 import {drawLayerFrame, isVideoPip, layerItems, REMOTION_ONLY_TYPES} from '../shared/overlay/frame';
 import type {Picture} from '../shared/overlay/graphics';
 import {enterExit as sharedEnterExit} from '../shared/overlay/anim';
@@ -334,9 +335,9 @@ function segmentStyle(seg: PlacedSegment, t: number, W: number, frame: number) {
     if (e.type === 'punch') transform += ` scale(${1 + 0.25 * a})`;
     if (e.type === 'mirror') transform += ' scaleX(-1)';
     if (e.type === 'shake') {
-      const amp = a * 14 * (W / 1920);
-      const r = (s: number) => (Math.sin(frame * 12.9898 + s * 78.233) * 43758.5453) % 1;
-      transform += ` translate(${r(1) * amp}px, ${r(2) * amp}px) rotate(${r(3) * a * 0.8}deg)`;
+      // the same wave as the export (shared/shake.ts), so the preview is not showing a different shake
+      const o = shakeOffset(t, a);
+      transform += ` translate(${o.x * W}px, ${o.y * W}px)`;
     }
   }
   return {under, wrap, inner: {opacity: content, filter: css.join(' '), transform: transform || undefined} as React.CSSProperties, grain, letterbox, scanlines, flash, leak};

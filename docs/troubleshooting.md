@@ -70,7 +70,7 @@ Real Whisper transcription was not run for this release.
 
 **The export says something was "left out" or "simplified".** The default ffmpeg renderer draws everything except
 Lottie animations, and draws a few looks more simply (slide, wipe, zoom, whip and light-leak transitions become a fade;
-camera shake is left out; glass panels are not blurred). The list is in the
+glass panels are not blurred). The list is in the
 [optional-components table](../README.md#optional-components). Change the edit, or install the optional Remotion
 renderer, which is **not** MIT-licensed (free for individuals and companies of up to three people, paid above that).
 

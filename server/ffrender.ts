@@ -16,6 +16,7 @@
 // planFfmpeg() says in advance exactly what the result will leave out or approximate, so the UI, the MCP tools and
 // the export job can tell the user.
 import fs from 'node:fs';
+import {SHAKE_HEADROOM, shakeExpr} from '../shared/shake';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import type {Writable} from 'node:stream';
@@ -73,7 +74,6 @@ export function planFfmpeg(p: Project, caps: FfCaps): FfPlan {
   const tr = [...new Set(segs.filter((s, i) => s.transition.duration > 0 && !EXACT_TRANSITIONS.has(s.transition.type) && !(i === 0 && s.transition.type === 'fade')).map((s) => s.transition.type))];
   if (tr.length) approximated.push(`${tr.join(', ')} transition${tr.length > 1 ? 's' : ''} → fade from black`);
   const fx = new Set(segs.flatMap((s) => (s.effects ?? []).map((e) => e.type)));
-  if (fx.has('shake')) omitted.push('camera shake effect');
   if (fx.has('vhs')) approximated.push('VHS effect → grain + RGB split');
   if (segs.some((s) => s.ramp?.length)) approximated.push('speed ramps play in short constant-speed steps; sound is muted where the speed is not ~1×');
   return {omitted, approximated, captions, graphics};
@@ -197,7 +197,9 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
   const segs = layoutSegments(p);
   const zooms = placedZooms(p).filter((z) => z.end > A && z.start < B);
   const zoomFx = segs.filter((s) => s.end > A && s.start < B).flatMap((s) => (s.effects ?? []).filter((e) => e.type === 'punch' || e.type === 'kenburns').map((e) => ({s, e})));
-  const zooming = zooms.length > 0 || zoomFx.length > 0;
+  // shake moves the picture inside a slightly larger frame, so it needs the same bigger render frame as a zoom
+  const shakeFx = segs.filter((s) => s.end > A && s.start < B).flatMap((s) => (s.effects ?? []).filter((e) => e.type === 'shake').map((e) => ({s, e})));
+  const zooming = zooms.length > 0 || zoomFx.length > 0 || shakeFx.length > 0;
   const pieces = mainPieces(p, A, B);
   const srcShort = Math.max(0, ...pieces.map((x) => Math.min(x.asset.width || 0, x.asset.height || 0)));
   const ss = zooming ? Math.min(2, Math.max(1, srcShort / Math.min(W, H))) : 1;
@@ -284,8 +286,24 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
       if (e.type === 'punch') zs.push(`between(it,${n(T(s.start))},${n(T(s.end))})*${n(0.25 * e.amount)}`);
       else zs.push(`between(it,${n(T(s.start))},${n(T(s.end))})*${n(0.18 * e.amount)}*(it-${n(T(s.start))})/${n(Math.max(0.1, s.end - s.start))}`);
     }
+    // Shake adds to the zoom and to the offsets instead of taking a slot in the piecewise list, so a clip can be
+    // shaken and zoomed at once; outside its own clip every term below is multiplied by zero.
+    const sx: string[] = [];
+    const sy: string[] = [];
+    for (const {s, e} of shakeFx) {
+      const win = `between(it,${n(T(s.start))},${n(T(s.end))})`;
+      zs.push(`${win}*${n(SHAKE_HEADROOM * e.amount)}`);
+      // the wave follows the TIMELINE second, not the second inside this render window: a single frame or a
+      // windowed re-render must land on the same offset as the full export
+      const tt = `(it+${n(A)})`;
+      sx.push(`${win}*${shakeExpr(tt, e.amount, 'x')}`);
+      sy.push(`${win}*${shakeExpr(tt, e.amount, 'y')}`);
+    }
+    // the offset is a fraction of the width; divide by the travel the zoom leaves us so it lands in real pixels
+    const off = (terms: string[]) => (terms.length ? `+(${terms.join('+')})*iw/(iw-iw/zoom)` : '');
+    const zexpr = zs.length ? `1+${zs.join('+')}` : '1';
     // zoompan: a region iw/zoom × ih/zoom anchored so the zoom point stays put, scaled to W×H
-    v.push(`zoompan=z='1+${zs.join('+')}':x='(${piecewise(zx, '0.5', 'it')})*(iw-iw/zoom)':y='(${piecewise(zy, '0.5', 'it')})*(ih-ih/zoom)':d=1:s=${W}x${H}:fps=${FPS}`);
+    v.push(`zoompan=z='${zexpr}':x='(${piecewise(zx, '0.5', 'it')}${off(sx)})*(iw-iw/zoom)':y='(${piecewise(zy, '0.5', 'it')}${off(sy)})*(ih-ih/zoom)':d=1:s=${W}x${H}:fps=${FPS}`);
   } else if (RW !== W || RH !== H) v.push(`scale=${W}:${H}`);
 
   // effects, on the timeline span of their clip
