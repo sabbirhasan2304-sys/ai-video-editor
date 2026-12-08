@@ -64,7 +64,7 @@ server.registerTool('capabilities', {description: 'What this Studio installation
   const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; lottie: {available: boolean; version?: string; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; graphics: {by: string; note: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
   return text({
     renderer: c.renderer,
-    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}. Needed only for the light leak, the exact VHS look and blur behind glass - do not suggest it for anything else`,
+    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}. Needed only for blur behind glass cards and captions, and for the highlighter multiplied into the picture - do not suggest it for anything else`,
     lottieAnimations: c.lottie.available ? `available (the free Lottie engine${c.lottie.version ? ` ${c.lottie.version}` : ''})` : `unavailable: ${c.lottie.reason}. To enable: ${c.lottie.enable} (free for everyone)`,
     automaticCaptions: c.whisper.available ? `available (${c.whisper.engines.join(', ')})` : `unavailable: ${c.whisper.reason}. Instead: ${c.whisper.fallback}`,
     graphics: c.graphics.by === 'remotion' ? 'drawn by Remotion (STUDIO_GRAPHICS=remotion)' : `drawn by the built-in renderer: every graphic and caption style, with no optional component${c.graphics.note ? `. ${c.graphics.note}` : ''}`,
@@ -150,7 +150,7 @@ server.registerTool(
 // ------------------------------------------------------------------ hands
 const opsDoc = `Ops (all times TIMELINE seconds):
 MAIN TRACK: insert_segment{assetId,in,out,index?} (in/out SOURCE s) | update_segment{id,patch:{in?,out?,volume?,focusX?,focusY?,transition?:{type,duration}}} | delete_segment{id} | move_segment{id,index} | split_at{time} | ripple_delete{start,end,reason?} | ripple_delete_many{ranges:[{start,end}],reason?} | keep_range{start,end} | set_speed{segmentId,speed 0.25..4} | set_ramp{segmentId, preset?: speed-up-middle|slowmo-hit|ramp-up|ramp-down|whoosh-in|whoosh-out|pulse, fractions?: [[0..1 of clip, speed],...], points?: [{src,speed}]} (no preset/points = remove; smooth eased speed curve, speeds 0.1–16; split the clip first to ramp only part of it)
-  transitions (incoming, on the later clip): none|fade|dip|slide|wipe|zoom|whip|flash|leak - all drawn by ffmpeg; only leak is approximated (a fade from black) unless Remotion is installed
+  transitions (incoming, on the later clip): none|fade|dip|slide|wipe|zoom|whip|flash|leak - all drawn by ffmpeg, nothing optional needed
 EFFECTS: add_effect{segmentId|'all',effect,amount 0..1} effect = blur|bw|sepia|grain|glow|chromatic|kenburns|shake|punch|letterbox|mirror|vhs | update_effect{segmentId,id,amount} | remove_effect{segmentId,id}
 COLOUR: set_lut{lut:{id,intensity}|null,segmentId?} (ids from \`library\`; Sony S-Log3 footage → slog3-rec709 at 1.0 first) | set_color{patch:{exposure,contrast,saturation,temperature,tint,lift:{r,g,b},gamma:{r,g,b},gain:{r,g,b},vignette},segmentId?} | reset_color{segmentId?}
 ZOOM: add_zoom{start,end,x,y,scale,ease?} (x,y 0..1 point; scale 1..4) | update_zoom{id,patch} | delete_zoom{id}

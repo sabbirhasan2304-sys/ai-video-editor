@@ -76,9 +76,8 @@ test('ffmpeg plan without Remotion: graphics and captions by the built-in render
   assert.equal(plan.graphics, 'builtin');
   assert.equal(plan.captions, 'burned in');
   assert.deepEqual(plan.omitted, ['1 Lottie animation: Lottie needs the optional Lottie engine (npm run lottie:install) or Remotion']);
-  // the light leak is still a fade from black; slide, wipe, zoom and whip are drawn by ffmpeg's own xfade now
-  assert.ok(plan.approximated.some((x) => x.includes('leak')));
-  assert.ok(!plan.approximated.some((x) => /slide|wipe|zoom|whip/.test(x)), `a transition ffmpeg draws is still reported as approximated: ${plan.approximated.join('; ')}`);
+  // every transition is ffmpeg's own now: slide, wipe, zoom and whip through xfade, the light leak as its glow
+  assert.ok(!plan.approximated.some((x) => /slide|wipe|zoom|whip|leak/.test(x)), `a transition ffmpeg draws is still reported as approximated: ${plan.approximated.join('; ')}`);
   assert.ok(plan.approximated.some((x) => x.includes('highlighter')));
 });
 

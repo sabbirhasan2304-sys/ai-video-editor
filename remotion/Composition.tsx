@@ -2,6 +2,7 @@ import React, {useMemo} from 'react';
 import {AbsoluteFill, Img, OffthreadVideo, Audio, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig, Easing, random} from 'remotion';
 import type {Asset, CaptionStyle, ColorGrade, Effect, Overlay, Project, Word} from '../shared/types';
 import {capTlToSrc, layoutSegments, mergeGrade, placedCaptions, placedZooms, segLocalToSrc, speedOf, type PlacedCaption, type PlacedSegment} from '../shared/timeline';
+import {leakGradientCss, leakIntensity, scanlinesCss} from '../shared/looks';
 import {fontStack, loadFonts} from './fonts';
 import {LutVideo} from './lut';
 import {Shape, Counter, Subscribe, ProgressBar, LottieOverlay, Kinetic, StatCard, CommentBubble, PostCard, IconRow, Network, Growth} from './graphics';
@@ -171,7 +172,7 @@ const SegmentView: React.FC<{seg: PlacedSegment; asset: Asset; mediaBase: string
         break;
       case 'leak':
         wrap.opacity = kLin;
-        leak = Math.sin(Math.PI * kLin);
+        leak = leakIntensity(kLin);
         break;
     }
     if (isFirst && (tr.type === 'slide' || tr.type === 'whip' || tr.type === 'wipe')) blackUnder = 1;
@@ -225,7 +226,7 @@ const SegmentView: React.FC<{seg: PlacedSegment; asset: Asset; mediaBase: string
           )}
         </AbsoluteFill>
         {grain > 0 && <Grain amount={grain} seed={frame} />}
-        {scanlines > 0 && <AbsoluteFill style={{background: `repeating-linear-gradient(0deg, rgba(0,0,0,${0.25 * scanlines}) 0px, rgba(0,0,0,${0.25 * scanlines}) 2px, transparent 2px, transparent 4px)`}} />}
+        {scanlines > 0 && <AbsoluteFill style={{background: scanlinesCss(scanlines)}} />}
         {letterbox > 0 && (
           <AbsoluteFill>
             <div style={{position: 'absolute', left: 0, right: 0, top: 0, height: `${letterbox * 12}%`, background: '#000'}} />
@@ -234,7 +235,7 @@ const SegmentView: React.FC<{seg: PlacedSegment; asset: Asset; mediaBase: string
         )}
       </AbsoluteFill>
       {flash > 0 && <AbsoluteFill style={{background: '#fff', opacity: flash}} />}
-      {leak > 0 && <AbsoluteFill style={{background: 'radial-gradient(circle at 80% 20%, rgba(255,170,60,0.95), rgba(255,60,90,0.5) 40%, rgba(0,0,0,0) 75%)', mixBlendMode: 'screen', opacity: leak}} />}
+      {leak > 0 && <AbsoluteFill style={{background: leakGradientCss(), mixBlendMode: 'screen', opacity: leak}} />}
       {clean && asset.kind !== 'image' && !seg.ramp?.length && <Audio src={`${src(mediaBase, asset)}/clean`} trimBefore={trimBefore} playbackRate={speed} volume={seg.volume} />}
     </AbsoluteFill>
   );

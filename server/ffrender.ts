@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import {springExpr} from '../shared/overlay/anim';
 import {SHAKE_HEADROOM, shakeExpr} from '../shared/shake';
+import {leakExpr, SCANLINES, scanlineKeep} from '../shared/looks';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import type {Writable} from 'node:stream';
@@ -32,7 +33,7 @@ import {lottieDir} from './overlay/lottie';
 import {pipBox} from '../shared/overlay/graphics';
 
 // ---------------------------------------------------------------- what the renderer can do
-const EXACT_TRANSITIONS = new Set(['none', 'dip', 'flash', 'slide', 'wipe', 'zoom', 'whip']);
+const EXACT_TRANSITIONS = new Set(['none', 'dip', 'flash', 'slide', 'wipe', 'zoom', 'whip', 'leak']);
 /**
  * Transitions drawn by ffmpeg's own xfade, from a black source into the clip. The preview shows the same thing -
  * the incoming clip moving in over black - so the export is no longer a dip from black where the editor showed
@@ -92,7 +93,6 @@ export function planFfmpeg(p: Project, caps: FfCaps): FfPlan {
   const tr = [...new Set(segs.filter((s, i) => s.transition.duration > 0 && !EXACT_TRANSITIONS.has(s.transition.type) && !(i === 0 && s.transition.type === 'fade')).map((s) => s.transition.type))];
   if (tr.length) approximated.push(`${tr.join(', ')} transition${tr.length > 1 ? 's' : ''} → fade from black`);
   const fx = new Set(segs.flatMap((s) => (s.effects ?? []).map((e) => e.type)));
-  if (fx.has('vhs')) approximated.push('VHS effect → grain + RGB split');
   if (segs.some((s) => s.ramp?.length)) approximated.push('speed ramps play in short constant-speed steps; sound is muted where the speed is not ~1×');
   return {omitted, approximated, captions, graphics};
 }
@@ -356,6 +356,20 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
         const d = Math.round(((e.type === 'vhs' ? 4 : 2) + 10 * k) * (W / 1920));
         v.push(`rgbashift=rh=${d}:bh=${-d}:${en}`);
       }
+      if (e.type === 'vhs') {
+        // The dark scan lines the preview draws in CSS: SCANLINES.on rows out of every SCANLINES.period carry black
+        // at SCANLINES.darkest of the amount. Drawn as a one-frame transparent pattern that is looped and laid over
+        // the picture - the same arithmetic as darkening each row, but geq runs once instead of on every frame
+        // (about four times faster at 1080p). The rows are counted in the output grid, which is the project's own
+        // resolution, so they come out the thickness the editor shows.
+        const sl = `sl${graph.length}`;
+        graph.push(
+          `color=c=black@0:s=${W}x${H}:r=${FPS}:d=${n(1 / FPS)},format=yuva420p,` +
+            `geq=lum=0:cb=128:cr=128:a='if(lt(mod(Y,${SCANLINES.period}),${SCANLINES.on}),${Math.round(255 * (1 - scanlineKeep(k)))},0)',` +
+            `loop=loop=-1:size=1:start=0,setpts=N/${FPS}/TB,setsar=1[${sl}]`,
+        );
+        v.push(`null[${sl}in];[${sl}in][${sl}]overlay=eof_action=pass:shortest=1:${en}`);
+      }
       if (e.type === 'mirror') v.push(`hflip=${en}`);
       if (e.type === 'glow') {
         const g = `gl${v.length}`;
@@ -370,13 +384,29 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
   // transitions in: dip from black (fade, dip and the approximated ones) or from white (flash)
   const dark: string[] = [];
   const light: string[] = [];
+  /** the leak transitions in this window: the glow is a sine over each one and nothing in between */
+  const leak: {st: number; d: number}[] = [];
   for (const s of segs) {
     const d = s.transition.duration;
     if (s.transition.type === 'none' || XFADE[s.transition.type] || d <= 0 || s.start + d <= A || s.start >= B) continue;
     const k = `between(t,${n(T(s.start))},${n(T(s.start + d))})*(1-(t-${n(T(s.start))})/${n(d)})`;
     (s.transition.type === 'flash' ? light : dark).push(k);
+    // a leak dips from black like a fade AND carries its glow on top, brightest halfway through
+    if (s.transition.type === 'leak') leak.push({st: T(s.start), d});
   }
   if (dark.length || light.length) v.push(`eq=brightness='${light.length ? light.join('+') : '0'}-(${dark.length ? dark.join('+') : '0'})':eval=frame`);
+  if (leak.length) {
+    // The glow is generated small and scaled up: it is a smooth gradient, so nothing of it is lost and geq does a
+    // sixty-fourth of the work. Premultiplied and screen-blended, so outside the glow it is black and changes no pixel.
+    // geq's clock is T, not t; a window can start before 0 when the render window opens mid-transition, so every
+    // number is parenthesised (an unbracketed "t--0.5" is not an expression ffmpeg will take).
+    const intensity = leak.map((l) => `between(T,(${n(l.st)}),(${n(l.st + l.d)}))*sin(PI*(T-(${n(l.st)}))/(${n(l.d)}))`).join('+');
+    const lw = Math.max(16, Math.round(W / 8));
+    const lh = Math.max(16, Math.round(H / 8));
+    const chans = (['r', 'g', 'b'] as const).map((c) => `${c}='${leakExpr(c, lw, lh, intensity)}'`).join(':');
+    graph.push(`color=c=black:s=${lw}x${lh}:r=${FPS}:d=${n(Math.max(0.1, B - A))},format=gbrp,geq=${chans},scale=${W}:${H}:flags=bilinear,setsar=1[leak]`);
+    v.push(`format=gbrp[leakin];[leakin][leak]blend=all_mode=screen:shortest=1`);
+  }
   if (p.color.vignette > 0) v.push(`vignette=angle=${n(0.25 + p.color.vignette * 0.55)}`);
   graph.push(`[${vl}]${v.length ? v.join(',') : 'null'}[base]`);
   vl = 'base';

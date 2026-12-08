@@ -11,6 +11,7 @@ import type {Asset, ColorGrade, Effect, Overlay, Project} from '../shared/types'
 import {layoutSegments, mergeGrade, placedZooms, projectDuration, speedAt, timelineToSource, type PlacedSegment} from '../shared/timeline';
 import {FONT_WEIGHTS, FONTS} from '../shared/fonts';
 import {shakeOffset} from '../shared/shake';
+import {leakGradientCss, leakIntensity, scanlinesCss} from '../shared/looks';
 import {drawLayerFrame, isVideoPip, layerItems, REMOTION_ONLY_TYPES} from '../shared/overlay/frame';
 import type {Picture} from '../shared/overlay/graphics';
 import {enterExit as sharedEnterExit} from '../shared/overlay/anim';
@@ -216,7 +217,7 @@ export function NativePreview({project, register}: {project: Project; register: 
               })}
             </div>
             {segStyle?.grain ? <Grain amount={segStyle.grain} seed={frame} /> : null}
-            {segStyle?.scanlines ? <div style={{position: 'absolute', inset: 0, background: `repeating-linear-gradient(0deg, rgba(0,0,0,${0.25 * segStyle.scanlines}) 0px, rgba(0,0,0,${0.25 * segStyle.scanlines}) 2px, transparent 2px, transparent 4px)`}} /> : null}
+            {segStyle?.scanlines ? <div style={{position: 'absolute', inset: 0, background: scanlinesCss(segStyle.scanlines)}} /> : null}
             {segStyle?.letterbox ? (
               <>
                 <div style={{position: 'absolute', left: 0, right: 0, top: 0, height: `${segStyle.letterbox * 12}%`, background: '#000'}} />
@@ -225,7 +226,7 @@ export function NativePreview({project, register}: {project: Project; register: 
             ) : null}
           </div>
           {segStyle?.flash ? <div style={{position: 'absolute', inset: 0, background: '#fff', opacity: segStyle.flash}} /> : null}
-          {segStyle?.leak ? <div style={{position: 'absolute', inset: 0, background: 'radial-gradient(circle at 80% 20%, rgba(255,170,60,0.95), rgba(255,60,90,0.5) 40%, rgba(0,0,0,0) 75%)', mixBlendMode: 'screen', opacity: segStyle.leak}} /> : null}
+          {segStyle?.leak ? <div style={{position: 'absolute', inset: 0, background: leakGradientCss(), mixBlendMode: 'screen', opacity: segStyle.leak}} /> : null}
         </div>
         {/* sound that is not in the picture */}
         {mainVideos.filter((a) => a.cleanAudio).map((a) => <audio key={`c${a.id}`} ref={reg(`c:${a.id}`)} src={`/preview/${a.id}/clean`} preload="auto" />)}
@@ -308,7 +309,7 @@ function segmentStyle(seg: PlacedSegment, t: number, W: number, frame: number) {
         break;
       case 'leak':
         wrap.opacity = kLin;
-        leak = Math.sin(Math.PI * kLin);
+        leak = leakIntensity(kLin);
         under = true;
         break;
     }
