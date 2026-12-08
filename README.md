@@ -192,7 +192,7 @@ the graphics renderer draws with). This table (kept in step with `server/optiona
 | Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs are not shown) | nothing extra (Node.js + ffmpeg) | - |
 | Agent "eyes": rendered frames, contact sheets, scopes, thumbnails | nothing extra (Node.js + ffmpeg) | - |
 | Timestamps printed on contact sheets | ffmpeg built with freetype/drawtext (optional) | contact sheets have no labels |
-| Lottie animations (After Effects / Bodymovin, LottieFiles) | Remotion (optional, not MIT) | shown as a labelled box in the preview, left out of exports and listed |
+| Lottie animations (After Effects / Bodymovin, LottieFiles) | the Lottie engine (optional, BSD, free for everyone) | shown as a labelled box in the preview, left out of exports and listed. The optional Remotion renderer draws them too |
 | The light-leak transition; the exact VHS look | Remotion (optional, not MIT) | the ffmpeg renderer uses a fade from black for the light leak and grain + RGB split for VHS; the export says so. Slide, wipe, zoom and whip are drawn by ffmpeg itself and need nothing extra |
 | The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture | Remotion (optional, not MIT) | the ffmpeg renderer draws glass panels without blur and the highlighter see-through; the export lists these. Pop, slide and rotation of a video picture-in-picture are drawn by ffmpeg itself and need nothing extra |
 | Frame-exact Remotion player in the editor | Remotion (optional, not MIT) | the built-in preview |
@@ -205,6 +205,19 @@ get the same line from the `capabilities` tool. `npm run doctor` lists what is i
 
 **Whisper** (optional): install Python 3 and one engine: `pip install faster-whisper`, or `mlx-whisper` on Apple
 Silicon, or whisper.cpp with `WHISPER_CLI` and `WHISPER_CPP_MODEL`. Restart Studio.
+
+**The Lottie engine** (optional, BSD-3-Clause, free for everyone) draws Lottie animations — the ones After Effects
+exports through Bodymovin, and the ones on LottieFiles. It is Skia's Skottie, which ships inside `canvaskit-wasm`:
+
+```bash
+npm run lottie:install   # about 8 MB of WebAssembly
+npm run lottie:status
+npm run lottie:remove
+```
+
+Without it a Lottie overlay is drawn as a labelled box, and the export says it was left out rather than quietly
+shipping an empty space. Skottie plays most of Lottie but not all of it: expressions and a few effects are not
+supported, and text layers need the font to be supplied.
 
 **Remotion** (optional, **not MIT**: free for individuals and companies of up to three people; larger companies must
 buy a Remotion Company License — on 30 Nov 2026 that was $25 per seat per month, or $0.01 per render with a $100

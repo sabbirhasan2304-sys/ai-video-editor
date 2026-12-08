@@ -4,12 +4,16 @@
 import type {Overlay, Project} from '../types';
 import {placedCaptions, type PlacedCaption} from '../timeline';
 import {drawCaption} from './captions';
-import {drawComment, drawCounter, drawCover, drawGrowth, drawIcons, drawKinetic, drawNetwork, drawPip, drawPost, drawProgress, drawShape, drawStat, drawSubscribe, drawTextGraphic, type Env} from './graphics';
+import {drawComment, drawCounter, drawCover, drawGrowth, drawIcons, drawKinetic, drawLottie, drawNetwork, drawPip, drawPost, drawProgress, drawShape, drawStat, drawSubscribe, drawTextGraphic, type Env} from './graphics';
 
 /** Overlay types the built-in renderer draws (everything except B-roll, which ffmpeg composites, and Lottie). */
 export const BUILTIN_TYPES = new Set<Overlay['type']>(['title', 'lowerThird', 'text', 'kinetic', 'shape', 'progress', 'counter', 'subscribe', 'stat', 'comment', 'post', 'icons', 'network', 'growth', 'image']);
 
-/** Overlay types that only the optional Remotion renderer can draw. */
+/**
+ * Overlay types the built-in renderer draws only when the optional Lottie engine is installed (Skottie, inside
+ * canvaskit-wasm), and which the optional Remotion renderer can draw instead. With neither, they are reported as
+ * left out rather than drawn wrong.
+ */
 export const REMOTION_ONLY_TYPES = new Set<Overlay['type']>(['lottie']);
 
 /** What the layer should draw. */
@@ -18,6 +22,8 @@ export interface LayerScope {
   overlays: boolean;
   /** draw the captions */
   captions: boolean;
+  /** also draw Lottie overlays (only when the optional Lottie engine is there to draw them) */
+  lottie?: boolean;
 }
 
 export interface LayerItems {
@@ -36,7 +42,7 @@ export function layerItems(p: Project, A: number, B: number, scope: LayerScope =
   const overlays = scope.overlays
     ? p.overlays
         .map((o, i) => ({o, i}))
-        .filter(({o}) => BUILTIN_TYPES.has(o.type) && o.end > A && o.start < B)
+        .filter(({o}) => (BUILTIN_TYPES.has(o.type) || (scope.lottie && REMOTION_ONLY_TYPES.has(o.type))) && o.end > A && o.start < B)
         .sort((x, y) => (LEVEL[x.o.type] ?? 2) - (LEVEL[y.o.type] ?? 2) || x.i - y.i)
         .map((x) => x.o)
     : [];
@@ -97,6 +103,12 @@ function drawOverlay(env: Env, p: Project, o: Overlay, t: number) {
       return drawIcons(env, o, t);
     case 'network':
       return drawNetwork(env, o, t);
+    case 'lottie': {
+      const pl = o.assetId ? env.lotties?.get(o.assetId) : undefined;
+      // nothing is drawn when the engine is not installed; the export reports it as left out rather than silently
+      // showing an empty box in the finished file
+      return pl ? drawLottie(env, o, t, pl) : undefined;
+    }
     case 'growth':
       return drawGrowth(env, o, t);
     case 'image': {

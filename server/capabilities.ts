@@ -5,6 +5,7 @@ import {config} from './config.mjs';
 import {remotionStatus, FEATURES, COMPONENTS, WHISPER_ENABLE, REMOTION_LICENCE} from './optional.mjs';
 import {detectWhisper} from './prereqs.mjs';
 import {hasFilter} from './media';
+import {lottieDir, lottieVersion} from './overlay/lottie';
 
 let whisperCache: {at: number; v: ReturnType<typeof detectWhisper>} | null = null;
 
@@ -27,7 +28,8 @@ export function capabilities() {
   const r = remotionStatus(config);
   const w = whisperStatus();
   const drawtext = hasFilter('drawtext');
-  const have = {ffmpeg: true, remotion: r.available, remotionGraphics: r.available && config.graphics === 'remotion', whisper: w.available, drawtext};
+  const lottie = !!lottieDir();
+  const have = {ffmpeg: true, remotion: r.available, remotionGraphics: r.available && config.graphics === 'remotion', whisper: w.available, drawtext, lottie};
   // who draws graphics and captions in exports: the built-in canvas renderer, or Remotion when asked for and present
   const graphics = config.graphics === 'remotion' && r.available ? 'remotion' : 'builtin';
   const graphicsNote = config.graphics === 'remotion' && !r.available ? `STUDIO_GRAPHICS=remotion is set, but ${r.reason.charAt(0).toLowerCase()}${r.reason.slice(1)}: using the built-in renderer` : '';

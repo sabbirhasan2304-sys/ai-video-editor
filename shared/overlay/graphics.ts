@@ -22,6 +22,11 @@ export interface Env {
   brand: Brand;
   /** decoded pictures by asset id (picture-in-picture images) */
   images: Map<string, Picture>;
+  /**
+   * Lottie animations by asset id, when the optional Lottie engine is installed. Structural on purpose: the server
+   * fills this with Skottie, the browser preview leaves it out, and neither needs the other's code.
+   */
+  lotties?: Map<string, {width: number; height: number; duration: number; frame(t: number, w: number, h: number): Picture}>;
 }
 
 const D2R = Math.PI / 180;
@@ -439,6 +444,25 @@ export function pipBox(o: Overlay, W: number, H: number, u: number, natural: {wi
 }
 
 /** Draw `inner` (a picture) cover-fitted into a rounded box with shadow and border, rotated and animated like the preview. */
+/**
+ * A Lottie animation, fitted inside the same box a picture-in-picture would use and drawn with the same enter/exit
+ * as every other overlay, so it behaves like the rest of the library rather than like a foreign object.
+ */
+export function drawLottie(env: Env, o: Overlay, t: number, player: NonNullable<Env['lotties']>extends Map<string, infer V> ? V : never) {
+  const {ctx, W, H, u, fps} = env;
+  const fx = enterExit(o.animation ?? 'fade', t, o.end - o.start, fps);
+  const b = pipBox(o, W, H, u, {width: player.width, height: player.height});
+  const img = player.frame(t, b.w, b.h);
+  ctx.save();
+  ctx.globalAlpha = fx.opacity;
+  ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+  ctx.rotate((o.rotation ?? 0) * D2R);
+  ctx.translate(fx.slide * b.w, 0);
+  ctx.scale(fx.scale, fx.scale);
+  ctx.drawImage(img, -b.w / 2, -b.h / 2, b.w, b.h);
+  ctx.restore();
+}
+
 export function drawPip(env: Env, o: Overlay, t: number, natural: {width: number; height: number}, inner: ((b: PipBox) => void) | null, opacityAs?: Anim) {
   const {ctx, W, H, u, fps} = env;
   const fx = enterExit(o.animation ?? 'fade', t, o.end - o.start, fps);

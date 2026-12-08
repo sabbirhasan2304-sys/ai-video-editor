@@ -45,7 +45,7 @@ export function remotionStatus(cfg) {
  * The feature table: which feature needs which optional component, and what happens without it.
  * README.md shows the same table (tests/optional.test.ts keeps them in step).
  * needs: 'ffmpeg' = only the required programs and `npm install`; otherwise the optional component.
- * @type {{feature: string, needs: 'ffmpeg' | 'remotion' | 'remotionGraphics' | 'whisper' | 'drawtext', without: string}[]}
+ * @type {{feature: string, needs: 'ffmpeg' | 'remotion' | 'remotionGraphics' | 'lottie' | 'whisper' | 'drawtext', without: string}[]}
  */
 export const FEATURES = [
   {feature: 'Import, cut, split, trim, reorder, undo, markers, transcript editing, silence removal, QA', needs: 'ffmpeg', without: '-'},
@@ -55,7 +55,7 @@ export const FEATURES = [
   {feature: 'Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs are not shown)', needs: 'ffmpeg', without: '-'},
   {feature: 'Agent "eyes": rendered frames, contact sheets, scopes, thumbnails', needs: 'ffmpeg', without: '-'},
   {feature: 'Timestamps printed on contact sheets', needs: 'drawtext', without: 'contact sheets have no labels'},
-  {feature: 'Lottie animations (After Effects / Bodymovin, LottieFiles)', needs: 'remotion', without: 'shown as a labelled box in the preview, left out of exports and listed'},
+  {feature: 'Lottie animations (After Effects / Bodymovin, LottieFiles)', needs: 'lottie', without: 'shown as a labelled box in the preview, left out of exports and listed. The optional Remotion renderer draws them too'},
   {feature: 'The light-leak transition; the exact VHS look', needs: 'remotion', without: 'the ffmpeg renderer uses a fade from black for the light leak and grain + RGB split for VHS; the export says so. Slide, wipe, zoom and whip are drawn by ffmpeg itself and need nothing extra'},
   {feature: 'The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture', needs: 'remotion', without: 'the ffmpeg renderer draws glass panels without blur and the highlighter see-through; the export lists these. Pop, slide and rotation of a video picture-in-picture are drawn by ffmpeg itself and need nothing extra'},
   {feature: 'Frame-exact Remotion player in the editor', needs: 'remotion', without: 'the built-in preview'},
@@ -64,10 +64,14 @@ export const FEATURES = [
   {feature: 'Automatic captions (speech to text)', needs: 'whisper', without: 'import an SRT file (editor: Import SRT button; agents: the import_srt tool)'},
 ];
 
+/** How to install the optional Lottie engine: Skia's Skottie, which ships inside canvaskit-wasm. */
+export const LOTTIE_ENABLE = 'npm run lottie:install';
+
 export const COMPONENTS = {
   ffmpeg: {label: 'nothing extra (Node.js + ffmpeg)', enable: ''},
   remotion: {label: 'Remotion (optional, not MIT)', enable: REMOTION_ENABLE},
   remotionGraphics: {label: 'Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion', enable: `${REMOTION_ENABLE}; set STUDIO_GRAPHICS=remotion`},
+  lottie: {label: 'the Lottie engine (optional, BSD, free for everyone)', enable: LOTTIE_ENABLE},
   whisper: {label: 'Python + a Whisper engine (optional)', enable: WHISPER_ENABLE},
   drawtext: {label: 'ffmpeg built with freetype/drawtext (optional)', enable: 'use an ffmpeg build with freetype'},
 };

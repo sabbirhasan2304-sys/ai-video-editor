@@ -12,6 +12,7 @@ import {platform} from '../../shared/overlay/fontcss';
 import type {Ctx} from '../../shared/overlay/text';
 import type {Env, Picture} from '../../shared/overlay/graphics';
 import {registerFonts} from './fonts';
+import {loadLottie, type LottiePlayer} from './lottie';
 
 platform.Path2D = NapiPath2D as unknown as typeof Path2D;
 
@@ -32,13 +33,14 @@ export class OverlayLayer {
     readonly B: number,
     scope: LayerScope,
     images: Map<string, Picture>,
+    private readonly lotties: Map<string, LottiePlayer> = new Map(),
   ) {
     this.W = p.width;
     this.H = p.height;
     this.fps = p.fps;
     this.canvas = createCanvas(this.W, this.H);
     const ctx = this.canvas.getContext('2d') as unknown as Ctx;
-    this.env = {ctx, W: this.W, H: this.H, u: Math.min(this.W, this.H) / 1080, fps: p.fps, brand: p.brand, images};
+    this.env = {ctx, W: this.W, H: this.H, u: Math.min(this.W, this.H) / 1080, fps: p.fps, brand: p.brand, images, lotties};
     this.items = layerItems(p, A, B, scope);
     this.empty = Buffer.alloc(this.W * this.H * 4);
   }
@@ -59,7 +61,23 @@ export class OverlayLayer {
         }
       }
     }
-    return new OverlayLayer(p, A, B, scope, images);
+    // Lottie animations, when the optional engine is installed. A file Skottie will not read is reported here and
+    // left out, which is what the export note then says, rather than failing the whole render.
+    const lotties = new Map<string, LottiePlayer>();
+    if (scope.lottie) {
+      for (const o of p.overlays) {
+        if (o.type !== 'lottie' || !o.assetId || o.end <= A || o.start >= B || lotties.has(o.assetId)) continue;
+        const a = p.assets.find((x) => x.id === o.assetId);
+        if (a?.kind !== 'lottie') continue;
+        try {
+          const pl = await loadLottie(a.path);
+          if (pl) lotties.set(a.id, pl);
+        } catch (e) {
+          console.warn(`Lottie ${a.name} could not be read: ${(e as Error).message}`);
+        }
+      }
+    }
+    return new OverlayLayer(p, A, B, scope, images, lotties);
   }
 
   /** Is there anything to draw at all? */
@@ -94,6 +112,12 @@ export class OverlayLayer {
     if (!this.draw(this.A + i / this.fps)) return this.empty;
     const d = this.env.ctx.getImageData(0, 0, this.W, this.H).data;
     return Buffer.from(d.buffer, d.byteOffset, d.byteLength);
+  }
+
+  /** Let go of the Lottie engine's surfaces; the layer cannot be drawn after this. */
+  close() {
+    for (const pl of this.lotties.values()) pl.close();
+    this.lotties.clear();
   }
 
   /** PNG of the frame at timeline time `t` (tests, debugging, the gallery script). */

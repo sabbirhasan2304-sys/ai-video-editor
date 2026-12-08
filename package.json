@@ -22,7 +22,10 @@
     "licenses": "node scripts/licenses.mjs",
     "remotion:install": "node scripts/remotion.mjs install",
     "remotion:remove": "node scripts/remotion.mjs remove",
-    "remotion:status": "node scripts/remotion.mjs status"
+    "remotion:status": "node scripts/remotion.mjs status",
+    "lottie:install": "node scripts/lottie.mjs install",
+    "lottie:remove": "node scripts/lottie.mjs remove",
+    "lottie:status": "node scripts/lottie.mjs status"
   },
   "engines": {
     "node": ">=22.12.0"

@@ -27,6 +27,7 @@ import {FFMPEG} from './media';
 import {config} from './config.mjs';
 import {videoCodecArgs} from './encoder';
 import {OverlayLayer, REMOTION_ONLY_TYPES, isVideoPip, pipMaskPng} from './overlay';
+import {lottieDir} from './overlay/lottie';
 import {pipBox} from '../shared/overlay/graphics';
 
 // ---------------------------------------------------------------- what the renderer can do
@@ -51,6 +52,8 @@ export interface FfCaps {
   remotion: boolean;
   /** who draws graphics: the built-in canvas renderer (default) or Remotion (STUDIO_GRAPHICS=remotion, needs Remotion) */
   graphics?: 'builtin' | 'remotion';
+  /** the optional Lottie engine (Skottie, inside canvaskit-wasm) is installed, so the built-in renderer draws Lottie */
+  lottie?: boolean;
 }
 
 export interface FfPlan {
@@ -81,7 +84,7 @@ export function planFfmpeg(p: Project, caps: FfCaps): FfPlan {
   if (glass.length) approximated.push(`${glass.join(', ')}: the glass panel does not blur the picture behind it`);
   if (graphics === 'builtin') {
     const lottie = p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type));
-    if (lottie.length && !caps.remotion) omitted.push(`${plural(lottie.length, 'Lottie animation')}: Lottie needs the optional Remotion renderer`);
+    if (lottie.length && !caps.remotion && !caps.lottie) omitted.push(`${plural(lottie.length, 'Lottie animation')}: Lottie needs the optional Lottie engine (npm run lottie:install) or Remotion`);
 
   }
   const captions: FfPlan['captions'] = p.captionStyle.enabled && p.captions.length ? 'burned in' : 'none';
@@ -580,7 +583,8 @@ function filterScriptArgs(file: string): string[] {
 
 /** The capabilities of this installation: is Remotion available, and who should draw the graphics. */
 export function ffCaps(remotion: boolean, graphics: 'builtin' | 'remotion' = config.graphics): FfCaps {
-  return {remotion, graphics};
+  // the Lottie engine is a folder on disk, so this is a cheap check and always current
+  return {remotion, graphics, lottie: !!lottieDir()};
 }
 
 export interface FfRenderOptions {
@@ -638,7 +642,7 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
     let gfx: GraphFiles['gfx'] = [];
     if (opts.caps.remotion && opts.gfx) {
       // Remotion's 'overlays' layer draws the overlays of the project it gets, except progress bars (ffmpeg draws those)
-      const sub: Project = byRemotion ? p : {...p, overlays: p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type))};
+      const sub: Project = byRemotion ? p : {...p, overlays: p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type) && !opts.caps.lottie)};
       const items = sub.overlays.filter((o) => o.type !== 'progress').map((o) => ({a: o.start, b: o.end}));
       if (items.some((it) => it.b > A && it.a < B)) {
         onProgress(0.01, 'graphics (Remotion)');
@@ -646,7 +650,7 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
       }
     }
     // ---- the built-in overlay layer (all graphics and captions; only captions when Remotion draws the graphics)
-    const layer = await OverlayLayer.create(p, A, B, {overlays: !byRemotion, captions: true});
+    const layer = await OverlayLayer.create(p, A, B, {overlays: !byRemotion, captions: true, lottie: !byRemotion && !!opts.caps.lottie});
     const intervals = layer.hasContent ? layer.intervals() : [];
     const pipMasks = new Map<string, string>();
     if (!byRemotion) {

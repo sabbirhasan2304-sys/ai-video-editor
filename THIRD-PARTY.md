@@ -21,6 +21,7 @@ they fall out of step with `package-lock.json`.
 
 | What | Licence | Where | What it means for you |
 |---|---|---|---|
+| **canvaskit-wasm** (the optional Lottie engine) | BSD-3-Clause | optional, only after `npm run lottie:install` | Skia compiled to WebAssembly, including Skottie, which draws Lottie animations. Free for everyone, companies included. Not installed by default because the build is about 8 MB. |
 | **Remotion** (`remotion`, `@remotion/*`) | Remotion License: **not open source**, paid for companies with more than three people | optional, only after `npm run remotion:install` | Check https://www.remotion.dev/docs/license before using it at work. Studio works without it. |
 | `@remotion/effects` | `UNLICENSED` in its package metadata | optional, pulled in by Remotion | Covered by Remotion's licence, as far as the package metadata shows. Not installed by default. |
 | `@remotion/compositor-*`, `@remotion/media` | no licence declared in the lock file | optional, pulled in by Remotion | As above. |

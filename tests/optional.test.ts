@@ -72,10 +72,10 @@ function sample(): Project {
 test('ffmpeg plan without Remotion: graphics and captions by the built-in renderer, only Lottie left out', () => {
   const p = sample();
   p.overlays.push({id: 'l', type: 'lottie', start: 0, end: 1}, {id: 'h', type: 'shape', shape: 'highlight', start: 0, end: 1});
-  const plan = planFfmpeg(p, {remotion: false});
+  const plan = planFfmpeg(p, {remotion: false, lottie: false});
   assert.equal(plan.graphics, 'builtin');
   assert.equal(plan.captions, 'burned in');
-  assert.deepEqual(plan.omitted, ['1 Lottie animation: Lottie needs the optional Remotion renderer']);
+  assert.deepEqual(plan.omitted, ['1 Lottie animation: Lottie needs the optional Lottie engine (npm run lottie:install) or Remotion']);
   // the light leak is still a fade from black; slide, wipe, zoom and whip are drawn by ffmpeg's own xfade now
   assert.ok(plan.approximated.some((x) => x.includes('leak')));
   assert.ok(!plan.approximated.some((x) => /slide|wipe|zoom|whip/.test(x)), `a transition ffmpeg draws is still reported as approximated: ${plan.approximated.join('; ')}`);
