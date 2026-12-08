@@ -9,6 +9,8 @@ import {render} from '../scripts/gen-mcp-docs';
 
 const DOCS = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'examples/first-edit/README.md', ...fs.readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+/** The one GitHub repository this project may name. Anything else in the docs is an invented URL. */
+const REPO = 'sabbirhasan2304-sys/ai-video-editor';
 
 /** GitHub's heading anchors: lower case, punctuation other than - and _ removed, spaces to hyphens. */
 const slug = (h: string) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
@@ -44,14 +46,14 @@ test('every `npm run` command the documentation mentions exists', () => {
   assert.deepEqual([...missing], []);
 });
 
-test('no invented repository URL: our own repository is only ever the OWNER/REPO placeholder', () => {
-  const allowed = new Set(['OWNER/REPO', 'Brooooooklyn/canvas', 'mozilla/diversity']);
+test('no invented repository URL: our own repository is only ever the real one', () => {
+  const allowed = new Set([REPO, 'Brooooooklyn/canvas', 'mozilla/diversity']);
   const found: string[] = [];
   for (const doc of [...DOCS, '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/bug_report.yml', '.github/ISSUE_TEMPLATE/feature_request.yml', 'package.json']) {
     for (const m of read(doc).matchAll(/github\.com\/([\w.-]+\/[\w.-]+)/g)) if (!allowed.has(m[1].replace(/\.git$/, ''))) found.push(`${doc}: ${m[1]}`);
   }
   assert.deepEqual(found, []);
-  assert.match(read('README.md'), /git clone https:\/\/github\.com\/OWNER\/REPO\.git/);
+  assert.ok(read('README.md').includes(`git clone https://github.com/${REPO}.git`), 'the README must clone the real repository');
 });
 
 test('numbers the README quotes match the code (MCP tools, edit operations)', () => {

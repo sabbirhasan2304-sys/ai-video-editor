@@ -111,6 +111,77 @@ export function woffToSfnt(woff: Buffer): Buffer {
   return out;
 }
 
+/** A 0/1 ink mask cropped to its bounding box. */
+export interface Mask {
+  w: number;
+  h: number;
+  px: Uint8Array;
+}
+
+/** Crop a full-size 0/1 mask to the box around its ink. */
+export function cropMask(px: Uint8Array, w: number, h: number): Mask {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[y * w + x]) (x0 = Math.min(x0, x)), (y0 = Math.min(y0, y)), (x1 = Math.max(x1, x)), (y1 = Math.max(y1, y));
+  if (x1 < 0) return {w: 0, h: 0, px: new Uint8Array(0)};
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+  const out = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) out[y * cw + x] = px[(y + y0) * w + x + x0];
+  return {w: cw, h: ch, px: out};
+}
+
+/** Overlap of two cropped masks laid on top of each other at their top-left corners. */
+export function maskIou(a: Mask, b: Mask) {
+  const w = Math.max(a.w, b.w), h = Math.max(a.h, b.h);
+  let inter = 0, uni = 0;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const p = x < a.w && y < a.h ? a.px[y * a.w + x] : 0;
+      const q = x < b.w && y < b.h ? b.px[y * b.w + x] : 0;
+      inter += p & q;
+      uni += p | q;
+    }
+  return uni ? inter / uni : 1;
+}
+
+/**
+ * One word drawn from HarfBuzz at `size` px: shaped (the reference) and unshaped (every code point on its own, the
+ * negative control), as cropped ink masks, plus whether HarfBuzz needed a dotted circle or a missing glyph.
+ */
+export function harfbuzzWord(fontFile: string, word: string, size: number) {
+  const data = woffToSfnt(fs.readFileSync(fontFile));
+  const face = new hb.Face(new hb.Blob(new Uint8Array(data)));
+  const font = new hb.Font(face);
+  const upem = face.upem;
+  const glyphs = shape(font, word);
+  const k = size / upem;
+  const W = Math.ceil(glyphs.reduce((s, g) => s + g.xAdvance, 0) * k * 1.5) + size * 2;
+  const H = size * 3;
+  const draw = (unshaped: boolean) => {
+    const c = createCanvas(W, H);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#000';
+    let x = size;
+    const one = (gs: ReturnType<typeof shape>) => {
+      for (const g of gs) {
+        const d = font.glyphToPath(g.gid);
+        if (d) {
+          ctx.save();
+          ctx.translate(x + g.xOffset * k, size * 2 - g.yOffset * k);
+          ctx.scale(k, -k);
+          ctx.fill(new Path2D(d));
+          ctx.restore();
+        }
+        x += g.xAdvance * k;
+      }
+    };
+    if (unshaped) for (const ch of [...word]) one(shape(font, ch));
+    else one(glyphs);
+    return cropMask(ink(ctx, W, H), W, H);
+  };
+  const dotted = font.nominalGlyph(0x25cc);
+  return {shaped: draw(false), unshaped: draw(true), dottedCircle: dotted !== undefined && glyphs.some((g) => g.gid === dotted), notdef: glyphs.some((g) => g.gid === 0)};
+}
+
 /**
  * Shape and draw each sample three ways; optionally write the pictures (canvas / reference / unshaped) as PNG.
  * `family` is the canvas family to draw with; the font file is registered under it unless that family already exists

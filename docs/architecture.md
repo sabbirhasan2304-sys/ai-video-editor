@@ -32,11 +32,11 @@ Studio is four programs that share one data model:
 | Folder | What is in it |
 |---|---|
 | `shared/` | Code used by the server **and** the browser: the data model (`types.ts`), timeline maths (`timeline.ts`: where each segment sits on the timeline, speed, mapping between timeline and source time), every edit (`ops.ts`), presets (`presets.ts`), fonts, the project-file reader (`project-file.ts`), and `overlay/`, the drawing code of the built-in graphics renderer |
-| `server/` | The Studio server: `index.ts` (HTTP API, WebSocket, projects, jobs), `config.mjs` (every setting), `prereqs.mjs` (the checks behind `npm run doctor`), `optional.mjs` (optional components and the feature table), `media.ts` (ffprobe, thumbnails, waveforms, proxies, silence and scene detection, scopes, loudness, voice clean-up), `ffrender.ts` (the ffmpeg renderer), `overlay/` (the server side of the graphics renderer), `render.ts` (the optional Remotion renderer), `library.ts` (generated LUTs, sound effects and music), `qa.ts` (quality check), `notes.ts` (review notes), `changes.ts` (the "what changed" lines in the activity panel), `capabilities.ts`, `storyboard.ts` (optional), `transcribe.py` (optional Whisper bridge) |
+| `server/` | The Studio server: `index.ts` (HTTP API, WebSocket, projects, jobs), `config.mjs` (every setting), `prereqs.mjs` (the checks behind `npm run doctor`), `optional.mjs` (optional components and the feature table), `media.ts` (ffprobe, thumbnails, waveforms, proxies, silence and scene detection, scopes, loudness, voice clean-up), `ffrender.ts` (the ffmpeg renderer), `encoder.ts` (picks the H.264 encoder, with a libx264 fallback), `overlay/` (the server side of the graphics renderer), `render.ts` (the optional Remotion renderer), `library.ts` (generated LUTs, sound effects and music), `qa.ts` (quality check), `notes.ts` (review notes), `changes.ts` (the "what changed" lines in the activity panel), `capabilities.ts`, `storyboard.ts` (optional), `transcribe.py` (optional Whisper bridge) |
 | `mcp/` | `index.ts`: the MCP server and its 33 tools. `server.mjs`: a launcher that works from any working directory |
 | `web/` | The editor: React, built by Vite into `dist/`. `store.ts` holds the state and the WebSocket; `NativePreview.tsx` is the built-in preview (it draws graphics with `shared/overlay`, the same code as the export) |
 | `remotion/` | **Optional.** Remotion compositions with their own `package.json`; installed only by `npm run remotion:install` |
-| `scripts/` | `start.mjs` (`npm start`), `setup.mjs` (`npm run setup` / `doctor`), `example.ts` (`npm run example`), `demo-media.ts`, `gen-mcp-docs.ts`, `licenses.mjs`, `privacy-scan.mjs`, `typecheck.mjs`, and end-to-end check scripts |
+| `scripts/` | `start.mjs` (`npm start`), `setup.mjs` (`npm run setup` / `doctor`), `example.ts` (`npm run example`), `smoke.ts` (`npm run smoke`), `demo-media.ts`, `gen-mcp-docs.ts`, `licenses.mjs`, `privacy-scan.mjs`, `typecheck.mjs`, and end-to-end check scripts |
 | `tests/` | `npm test` (Node's test runner through tsx) |
 | `.claude/` | Claude Code sub-agents (`agents/`) and slash commands (`commands/`): plain Markdown prompts |
 | `examples/` | The example project `npm run example` renders |
@@ -118,8 +118,10 @@ The server sends JSON messages; the editor (`web/store.ts`) applies them.
 
 There is **no login**. The server listens on `127.0.0.1` by default, so only programs on your computer can reach it.
 Anyone who can reach it can read and write projects, read any file the server process can read (imports take paths),
-and write exports wherever they ask. Do not set `STUDIO_HOST=0.0.0.0` on a network you do not trust. See
-[SECURITY.md](../SECURITY.md).
+and write exports wherever they ask. Do not set `STUDIO_HOST=0.0.0.0` on a network you do not trust. Browser requests
+and WebSocket connections are accepted only from pages served by this computer (`localhost`, `127.x.x.x`, `[::1]`) or
+by the Studio server itself opened by IP address or a `.local` name; a page from any other site, or a hostile domain
+that resolves to this computer, gets 403. See [SECURITY.md](../SECURITY.md).
 
 ## Optional components
 

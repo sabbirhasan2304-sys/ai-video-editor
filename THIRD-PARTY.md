@@ -108,7 +108,9 @@ No emoji font is bundled. An emoji in a caption or a graphic is drawn only if yo
 
 The canvas package is MIT. Its platform binary (for example `@napi-rs/canvas-darwin-arm64`, also MIT) is a compiled
 library that contains other open-source code. Its publisher ships a software bill of materials (`sbom.cdx.json`, 144
-components for 1.2.1) next to the binary. Grouped by licence:
+components for 1.2.1) next to the binary. The SBOMs of the `darwin-arm64`, `linux-x64-gnu` and `win32-x64-msvc`
+binaries of 1.2.1 were compared: they list the same 144 components and versions with the same licences (the other
+platform binaries were not checked). Grouped by licence:
 
 | Licence | Components |
 |---|---|

@@ -225,6 +225,11 @@ applied.
 | Audio | `add_audio {clip}`, `update_audio {id, patch}`, `delete_audio {id}` |
 | Brand and markers | `set_brand {patch}`, `add_marker {time, label, color?, kind?}`, `delete_marker {id}` |
 
+Cuts (`ripple_delete`, `ripple_delete_many`, `keep_range`) close the gap on the main track. Zooms and captions stay
+on their footage. Overlays and markers use timeline seconds, so they are moved: an overlay before the cut is unchanged,
+one across the cut loses the part that was cut, one after it moves left, and one entirely inside the cut is removed.
+An unknown op `type` or overlay `type` is refused with one line that lists the known ones.
+
 `add_zoom` and `add_caption` take timeline seconds and store source seconds. The `edit` tool's description (in
 [mcp-tools.md](mcp-tools.md#edit)) lists the fields of every overlay type the way agents see them.
 

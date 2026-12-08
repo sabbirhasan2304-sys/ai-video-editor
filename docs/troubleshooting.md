@@ -80,7 +80,10 @@ sheets work without labels; install a full ffmpeg build to get them.
 **The export fails with an encoder error.** Studio uses `h264_videotoolbox` on macOS and `libx264` elsewhere. Some
 ffmpeg builds, for example on some Linux distributions, are built without libx264. Check with
 `ffmpeg -hide_banner -encoders | grep 264` and install a build that has `libx264`, or set `FAST_ENCODER` to an H.264
-encoder your build has (only `h264_videotoolbox` and `libx264` have been tested).
+encoder your build has (only `h264_videotoolbox` and `libx264` have been tested). Before the first export Studio tries
+the configured encoder on two small frames; if it cannot encode on this machine (for example VideoToolbox inside a
+macOS virtual machine) and `libx264` works, it uses `libx264` and prints
+`video encoder … does not work on this machine; using libx264 instead`.
 
 **`npm run example` fails while generating the clip.** It uses ffmpeg's `gradients`, `mandelbrot` and `testsrc2`
 sources. Very old ffmpeg versions may lack `gradients`; ffmpeg 6 or newer is a safe choice (the example was run with
@@ -112,6 +115,11 @@ on, Remotion's downloaded headless browser hung. Point `REMOTION_BROWSER` at an 
 **Opening the editor from another device.** Set `STUDIO_HOST=0.0.0.0` and open `http://<this computer's address>:4000`.
 There is **no login**: anyone on the network can then read your projects and make the server read and write files.
 Only do this on a network you trust. See [SECURITY.md](../SECURITY.md).
+
+**`requests from … are not allowed` (403).** The server only answers browser pages served from this computer, or the
+editor opened by IP address (`http://192.168.1.20:4000`) or a `.local` name. Opening it under another domain name (for
+example through a reverse proxy) is refused, on purpose: it protects you from web pages that try to reach Studio. Open
+it by IP address instead. Programs that are not browsers (the MCP server, scripts, `curl`) are not affected.
 
 **Files outside the repository.** Studio writes only to `STUDIO_DATA` (and to output paths you give it). Two tools
 keep caches of their own: `tsx` keeps a compile cache in the operating system's temporary folder, and npm its package

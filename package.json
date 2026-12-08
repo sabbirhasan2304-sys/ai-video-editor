@@ -17,7 +17,7 @@
     "typecheck": "node scripts/typecheck.mjs",
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "example": "tsx scripts/example.ts",
-    "smoke": "tsx scripts/mcp-smoke.ts",
+    "smoke": "tsx scripts/smoke.ts",
     "feature-test": "tsx scripts/feature-test.ts",
     "licenses": "node scripts/licenses.mjs",
     "remotion:install": "node scripts/remotion.mjs install",

@@ -9,7 +9,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Security 
 ## Set up
 
 ```bash
-git clone https://github.com/OWNER/REPO.git studio   # or your fork
+git clone https://github.com/sabbirhasan2304-sys/ai-video-editor.git studio   # or your fork
 cd studio
 npm start            # installs, builds and starts once; stop it with Ctrl+C
 npm run dev          # while working: server with reload (tsx watch) + Vite dev server for the editor
@@ -23,10 +23,11 @@ Read [docs/architecture.md](docs/architecture.md) first; it explains where thing
 ```bash
 npm run typecheck    # TypeScript, also the scripts, tests and .mjs files
 npm test             # unit tests and end-to-end tests (they need ffmpeg; about a minute)
+npm run smoke        # renders 4 s with graphics and captions end to end and checks the file (what CI runs)
 npm run example      # one real edit through the MCP server, exported and checked
 ```
 
-All three must pass. Depending on what you changed, also run:
+All four must pass. CI (`.github/workflows/ci.yml`) runs the first three on Linux and macOS. Depending on what you changed, also run:
 
 | You changed | Also run |
 |---|---|

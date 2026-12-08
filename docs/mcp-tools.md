@@ -53,11 +53,11 @@ Full timeline state: format, duration, segments, zooms, overlays, audio, grade, 
 
 ### review_notes
 
-Frame review notes the user left in the editor: time or range, x/y point and drawn area on the frame (0..1), what to change, the caption spoken there, and picture paths (crop = close-up of the drawing). Default status=sent = waiting for you; read history for "still there" replies.
+Frame review notes the user left in the editor: time or range, x/y point and drawn area on the frame (0..1), what to change, the caption spoken there, and picture paths (crop = close-up of the drawing). Default status=sent = waiting for you; fixed = you replied, waiting for the user; reopened = the user says it is still there (read history for the reply).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `status` | `open` \| `sent` \| `done` |  |  |  |
+| `status` | `open` \| `sent` \| `fixed` \| `approved` \| `reopened` |  |  |  |
 
 ### resolve_note
 

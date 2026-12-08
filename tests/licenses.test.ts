@@ -12,11 +12,13 @@ import {FONTS, BENGALI_FONTS} from '../shared/fonts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const thirdParty = read('THIRD-PARTY.md');
 
-test('LICENSE is the MIT licence, with the copyright holder left for the owner to fill in', () => {
+test('LICENSE is the MIT licence and names a real copyright holder', () => {
   const lic = read('LICENSE');
   assert.match(lic, /^MIT License\n/);
   assert.match(lic, /Permission is hereby granted, free of charge/);
-  assert.match(lic, /Copyright \(c\) \d{4} \[COPYRIGHT HOLDER - TO BE FILLED IN BY THE OWNER BEFORE PUBLISHING\]/);
+  const holder = lic.match(/Copyright \(c\) (\d{4}) (.+)/);
+  assert.ok(holder, 'LICENSE needs a "Copyright (c) <year> <holder>" line');
+  assert.ok(!/[[\]]|TO BE FILLED|OWNER|placeholder/i.test(holder[2]), `the copyright holder is still a placeholder: ${holder[2]}`);
   assert.equal(JSON.parse(read('package.json')).license, 'MIT');
 });
 

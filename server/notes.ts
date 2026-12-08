@@ -27,7 +27,7 @@ export interface Note {
   say?: string | null; // caption spoken at that moment
   status: NoteStatus;
   created: number;
-  images: {frame?: string; annotated?: string; crop?: string; end?: string};
+  images: {frame?: string; annotated?: string; crop?: string; end?: string; error?: string};
   resolvedBy?: string;
   resolution?: string;
   resolvedAt?: number;
@@ -35,12 +35,18 @@ export interface Note {
 }
 
 const newId = customAlphabet('abcdefghijkmnpqrstuvwxyz23456789', 8);
+/** Runs ffmpeg and says whether it worked, keeping the last lines of its complaint for the log. */
 const run = (bin: string, args: string[]) =>
-  new Promise<void>((resolve) => {
-    const p = spawn(bin, args, {stdio: 'ignore'});
-    p.on('close', () => resolve());
-    p.on('error', () => resolve());
+  new Promise<{ok: boolean; err: string}>((resolve) => {
+    let err = '';
+    const p = spawn(bin, args, {stdio: ['ignore', 'ignore', 'pipe']});
+    p.stderr?.on('data', (c: Buffer) => {
+      err = (err + c.toString()).slice(-2000);
+    });
+    p.on('close', (code) => resolve({ok: code === 0, err: err.trim()}));
+    p.on('error', (e) => resolve({ok: false, err: String((e as Error).message)}));
   });
+const lastLine = (s: string) => s.split('\n').filter(Boolean).pop() ?? '';
 
 export function mountNotes(
   app: Express,
@@ -119,7 +125,11 @@ export function mountNotes(
     try {
       fs.writeFileSync(path.join(imgDir, `${id}_frame.jpg`), await opts.grab(pid, t));
       images.frame = `${id}_frame.jpg`;
-    } catch {
+    } catch (e) {
+      // Without this the note is saved with no picture and nothing says why, which looks like a broken feature.
+      const why = String((e as Error).message ?? e).split('\n')[0];
+      console.warn(`note ${id}: could not render the frame at ${fmt(t)} - the note is saved without a picture (${why})`);
+      images.error = why;
       return images;
     }
     if (t2 != null) {
@@ -133,7 +143,19 @@ export function mountNotes(
     const st = path.join(imgDir, `${id}_strokes.png`);
     if (saveDataUrl(strokes, st)) {
       const ann = path.join(imgDir, `${id}_ann.jpg`);
-      await run(FF, ['-v', 'error', '-y', '-i', img(images.frame)!, '-i', st, '-filter_complex', '[1:v][0:v]scale2ref[s][f];[f][s]overlay=format=auto', '-frames:v', '1', '-q:v', '3', ann]);
+      // The drawing comes from the browser at the size of the canvas it was drawn on, so it is scaled to the
+      // frame before it is laid over it. `scale=rw:rh` with a reference input is the current way; ffmpeg before
+      // 7.1 only has `scale2ref`, which newer ffmpeg still accepts but reports as deprecated. Try the current
+      // one, fall back to the old one, and say so in the log if both fail - a silent failure here used to look
+      // like the whole review feature was broken.
+      const lay = async (filter: string) =>
+        run(FF, ['-v', 'error', '-y', '-i', img(images.frame)!, '-i', st, '-filter_complex', filter, '-frames:v', '1', '-q:v', '3', ann]);
+      let r = await lay('[0:v]split[base][ref];[1:v][ref]scale=rw:rh[s];[base][s]overlay=format=auto');
+      if (!r.ok || !fs.existsSync(ann)) r = await lay('[1:v][0:v]scale2ref[s][f];[f][s]overlay=format=auto');
+      if (!r.ok || !fs.existsSync(ann)) {
+        console.warn(`note ${id}: could not lay the drawing over the frame (${lastLine(r.err) || 'ffmpeg failed'}); keeping the plain frame`);
+        images.error = 'the drawing could not be laid over the frame';
+      }
       try {
         fs.unlinkSync(st);
       } catch {
@@ -145,8 +167,9 @@ export function mountNotes(
           const pad = 0.08, [x0, y0, x1, y1] = region;
           const cx = Math.max(0, x0 - pad), cy = Math.max(0, y0 - pad), cw = Math.min(1, x1 + pad) - cx, ch = Math.min(1, y1 + pad) - cy;
           const crop = path.join(imgDir, `${id}_crop.jpg`);
-          await run(FF, ['-v', 'error', '-y', '-i', ann, '-vf', `crop=max(64\\,iw*${cw.toFixed(4)}):max(64\\,ih*${ch.toFixed(4)}):iw*${cx.toFixed(4)}:ih*${cy.toFixed(4)},scale='min(640,iw)':-2`, '-frames:v', '1', '-q:v', '3', crop]);
+          const c = await run(FF, ['-v', 'error', '-y', '-i', ann, '-vf', `crop=max(64\\,iw*${cw.toFixed(4)}):max(64\\,ih*${ch.toFixed(4)}):iw*${cx.toFixed(4)}:ih*${cy.toFixed(4)},scale='min(640,iw)':-2`, '-frames:v', '1', '-q:v', '3', crop]);
           if (fs.existsSync(crop)) images.crop = `${id}_crop.jpg`;
+          else console.warn(`note ${id}: could not cut the close-up of the drawn area (${lastLine(c.err) || 'ffmpeg failed'})`);
         }
       }
     }

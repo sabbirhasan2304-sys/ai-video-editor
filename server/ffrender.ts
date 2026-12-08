@@ -23,6 +23,7 @@ import type {Asset, Overlay, Project} from '../shared/types';
 import {layoutSegments, mergeGrade, placedCaptions, placedZooms, projectDuration, segLocalToSrc, speedOf, type PlacedSegment} from '../shared/timeline';
 import {FFMPEG} from './media';
 import {config} from './config.mjs';
+import {videoCodecArgs} from './encoder';
 import {OverlayLayer, REMOTION_ONLY_TYPES, isVideoPip, pipMaskPng} from './overlay';
 import {pipBox} from '../shared/overlay/graphics';
 
@@ -596,8 +597,7 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
     if (opts.still) {
       args = ['-y', '-v', 'error', ...g.inputs, ...filterScriptArgs(scriptFile), '-map', '[vout]', '-frames:v', '1', '-q:v', '3', '-update', '1', opts.output];
     } else {
-      const enc = config.videoEncoder;
-      const vcodec = enc === 'libx264' ? ['-c:v', 'libx264', '-preset', process.env.X264_PRESET ?? 'fast', '-crf', '18'] : ['-c:v', enc, '-b:v', p.width >= 3000 ? '40M' : '12M'];
+      const vcodec = videoCodecArgs('export', p.width);
       args = ['-y', '-v', 'error', '-nostdin', '-progress', 'pipe:1', ...g.inputs, ...filterScriptArgs(scriptFile), '-map', '[vout]', ...(g.hasAudio ? ['-map', '[aout]', '-c:a', 'aac', '-b:a', '192k'] : []), ...vcodec, '-pix_fmt', 'yuv420p', '-r', String(p.fps), '-movflags', '+faststart', '-t', n(g.duration), opts.output];
     }
     if (intervals.length) args = args.filter((x) => x !== '-nostdin'); // stdin carries the overlay frames

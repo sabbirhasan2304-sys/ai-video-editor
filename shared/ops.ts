@@ -1,6 +1,6 @@
 // Every edit – from a human in the UI or from an AI agent over MCP – is an Op.
 // applyOp is pure (mutates a clone the caller passes in) so it runs the same everywhere.
-import type {AudioClip, CaptionStyle, ColorGrade, Locus, Overlay, Project, Segment, Word, Brand, EffectType, LutRef} from './types';
+import type {AudioClip, CaptionStyle, ColorGrade, Locus, Overlay, OverlayType, Project, Segment, Word, Brand, EffectType, LutRef} from './types';
 import {layoutSegments, mainDuration, mergeGrade, timelineToSource, fmt, speedOf, segLocalToSrc, segSrcToLocal, rampFromPreset, RAMP_PRESETS} from './timeline';
 import {PRESETS} from './presets';
 
@@ -41,6 +41,21 @@ export type Op =
   | {type: 'delete_marker'; id: string}
   | {type: 'apply_preset'; name: string};
 
+/** Every op type. A type error on `_allOpsListed` means this list and the Op union above disagree. */
+export const OP_TYPES = [
+  'set_meta', 'insert_segment', 'update_segment', 'delete_segment', 'move_segment', 'split_at', 'ripple_delete', 'ripple_delete_many', 'keep_range',
+  'add_zoom', 'update_zoom', 'delete_zoom', 'set_captions', 'add_caption', 'update_caption', 'delete_caption', 'set_caption_style',
+  'add_overlay', 'update_overlay', 'delete_overlay', 'add_audio', 'update_audio', 'delete_audio', 'set_color', 'reset_color', 'set_brand',
+  'add_marker', 'add_effect', 'update_effect', 'remove_effect', 'set_lut', 'set_speed', 'set_ramp', 'delete_marker', 'apply_preset',
+] as const satisfies readonly Op['type'][];
+const _allOpsListed: Exclude<Op['type'], (typeof OP_TYPES)[number]> extends never ? true : never = true;
+void _allOpsListed;
+
+/** Every overlay type the renderers know. */
+export const OVERLAY_TYPES = ['title', 'lowerThird', 'text', 'image', 'broll', 'kinetic', 'shape', 'progress', 'counter', 'lottie', 'subscribe', 'stat', 'comment', 'post', 'icons', 'network', 'growth'] as const satisfies readonly OverlayType[];
+const _allOverlaysListed: Exclude<OverlayType, (typeof OVERLAY_TYPES)[number]> extends never ? true : never = true;
+void _allOverlaysListed;
+
 export interface OpResult {
   summary: string;
   at?: Locus;
@@ -60,6 +75,8 @@ export function applyOp(p: Project, op: Op, newId: () => string): OpResult {
     if (!a) throw new Error(`asset ${id} not found`);
     return a;
   };
+  // ops arrive as JSON from agents: an unknown type must be one readable error, not a silent no-op
+  if (!op || !(OP_TYPES as readonly string[]).includes(op.type)) throw new Error(`unknown op type ${JSON.stringify(op?.type)}. Known: ${OP_TYPES.join(', ')}`);
 
   switch (op.type) {
     case 'set_meta': {
@@ -140,10 +157,9 @@ export function applyOp(p: Project, op: Op, newId: () => string): OpResult {
     case 'keep_range': {
       const total = mainDuration(p);
       if (op.end < total) rippleDelete(p, op.end, total, newId);
+      // rippleDelete already moves, trims and removes the overlays (shifting them again here moved every overlay of a
+      // clip that does not start at 0 too far left)
       if (op.start > 0) rippleDelete(p, 0, op.start, newId);
-      p.overlays = p.overlays
-        .map((o) => ({...o, start: o.start - op.start, end: o.end - op.start}))
-        .filter((o) => o.end > 0);
       return {summary: `kept ${fmt(op.start)}–${fmt(op.end)}`, at: {time: 0, lane: 'main'}};
     }
     case 'add_zoom': {
@@ -216,6 +232,7 @@ export function applyOp(p: Project, op: Op, newId: () => string): OpResult {
     }
     case 'add_overlay': {
       const id = newId();
+      if (!op.overlay || !(OVERLAY_TYPES as readonly string[]).includes(op.overlay.type)) throw new Error(`unknown overlay type ${JSON.stringify(op.overlay?.type)}. Known: ${OVERLAY_TYPES.join(', ')}`);
       if (op.overlay.end <= op.overlay.start) throw new Error('end must be after start');
       if (op.overlay.assetId) asset(op.overlay.assetId);
       p.overlays.push({...op.overlay, id});
@@ -351,16 +368,18 @@ function rippleDelete(p: Project, start: number, end: number, newId: () => strin
     if (cutB < b) out.push({...seg, id: cutA > a ? newId() : seg.id, in: segLocalToSrc(seg, cutB - a), transition: cutA > a ? {type: 'none', duration: seg.transition.duration} : seg.transition});
   }
   p.segments = out;
-  // shift timeline-anchored overlays that sit after the cut
+  // timeline-anchored overlays and markers: a time inside the cut lands on the cut point, a time after it moves left.
+  // So an overlay before the cut is unchanged, one across it loses the cut part, and one entirely inside it is removed.
   const d = end - start;
-  for (const o of p.overlays) {
-    if (o.start >= end) {
-      o.start -= d;
-      o.end -= d;
-    } else if (o.end > start) {
-      o.end = Math.max(o.start + 0.1, o.end - Math.min(d, o.end - start));
-    }
-  }
-  for (const m of p.markers) if (m.time >= end) m.time -= d;
+  const move = (t: number) => (t <= start ? t : t < end ? start : t - d);
+  p.overlays = p.overlays.filter((o) => {
+    const a = move(o.start);
+    const b = move(o.end);
+    if (b - a < 1e-6) return false;
+    o.start = a;
+    o.end = b;
+    return true;
+  });
+  for (const m of p.markers) m.time = move(m.time);
   return removed;
 }

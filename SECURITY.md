@@ -13,9 +13,12 @@ Studio is a **local, single-user tool**. Know these properties before you change
   exports to any path it may write.
 - The server therefore listens on **`127.0.0.1` only** by default. `STUDIO_HOST=0.0.0.0` exposes it to your network;
   only do that on a network you trust, and never on the public internet.
-- The HTTP API answers requests from any origin (it sends `Access-Control-Allow-Origin: *`, which the optional Remotion
-  renderer needs). A web page you visit while Studio is running can therefore send requests to it. Do not keep Studio
-  running while browsing untrusted sites if that matters to you.
+- Browsers: the HTTP API and the editor's WebSocket accept requests only from pages served by this computer
+  (`localhost`, `127.x.x.x`, `[::1]`, any port) or by the Studio server itself when it is opened by IP address or a
+  `.local` name. A page from another site gets 403, so it cannot read your projects or media or change them, and a
+  hostile domain that resolves to your computer (DNS rebinding) is refused too. This does **not** protect against other
+  programs on your computer or a malicious page served from `localhost`; there is no token yet. Opening the editor
+  through a reverse proxy under a domain name is refused by the same rule.
 - AI agents connected through MCP act with the same power as you in the editor. Review what an agent is asked to do,
   especially with file paths.
 - Studio runs `ffmpeg`, `ffprobe` and (optionally) Python with arguments built from project data, as argument lists

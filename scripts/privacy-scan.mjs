@@ -54,6 +54,8 @@ export function scan(opts = {}) {
     if (buf.includes(0)) continue; // binary
     const lines = buf.toString('utf8').split('\n');
     lines.forEach((l, i) => {
+      // The copyright holder's own name is deliberately public; everywhere else it is still a finding.
+      if (f === 'LICENSE' && /^Copyright \(c\) /.test(l)) return;
       for (const r of rules) if (r.re.test(l)) hits.push({file: f, line: i + 1, what: r.name});
     });
   }

@@ -75,8 +75,27 @@ function save(p: Project) {
   p.updatedAt = Date.now();
   fs.writeFileSync(path.join(DATA, 'projects', `${p.id}.json`), JSON.stringify(p, null, 1));
 }
+/**
+ * Read a project file this server has not seen yet. Another process (`npm run example`, a script, a
+ * second Studio) can write a project while this one is running; without this the editor answers 404
+ * for a project that is plainly there on disk, until it is restarted.
+ */
+function loadProjectFromDisk(id: string): Project | undefined {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return undefined;
+  const f = path.join(DATA, 'projects', `${id}.json`);
+  if (!fs.existsSync(f)) return undefined;
+  try {
+    const p = readProject(JSON.parse(fs.readFileSync(f, 'utf8')), `project file ${id}.json`);
+    projects.set(p.id, p);
+    console.log(`picked up project ${p.id} (${p.name}) written by another process`);
+    return p;
+  } catch (e) {
+    console.warn(`cannot read project file ${id}.json: ${(e as Error).message}`);
+    return undefined;
+  }
+}
 function getProject(id?: string): Project {
-  const p = projects.get(id || currentId);
+  const p = projects.get(id || currentId) ?? (id ? loadProjectFromDisk(id) : undefined);
   if (!p) throw new HttpError(404, `project ${id} not found`);
   return p;
 }
@@ -203,15 +222,43 @@ function pushProject(p: Project) {
   broadcast({type: 'project', project: p});
 }
 function projectList() {
+  // Pick up project files another process wrote while this server was running, so the editor's project
+  // menu shows them without a restart (see loadProjectFromDisk).
+  try {
+    for (const f of fs.readdirSync(path.join(DATA, 'projects'))) {
+      if (f.endsWith('.json') && !projects.has(f.slice(0, -5))) loadProjectFromDisk(f.slice(0, -5));
+    }
+  } catch {
+    /* the folder is made at boot; if it is unreadable the list below is still correct */
+  }
   return [...projects.values()].map((p) => ({id: p.id, name: p.name, updatedAt: p.updatedAt, width: p.width, height: p.height})).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 // ---------------------------------------------------------------- app
 const app = express();
 app.use(express.json({limit: '50mb'}));
-// the renderer runs the composition on another origin (Remotion's bundle server)
-app.use((_req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+// Cross-origin requests: only pages served from this machine (the editor itself, the Vite dev server, Remotion's
+// bundle server on localhost) may call the API or read media. A web page from anywhere else gets 403, so a site you
+// visit while Studio runs cannot read your projects and files or change them. Requests without an Origin header
+// (MCP server, scripts, curl) are not affected.
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i;
+// The editor opened from another machine (STUDIO_HOST=0.0.0.0) is the same host; that host must be an IP address or a
+// .local name, so a hostile domain that resolves to this computer (DNS rebinding) is still refused.
+const DIRECT_HOST = /^(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]|localhost|[a-z0-9-]+\.local)(?::\d+)?$/i;
+const originAllowed = (origin: string | undefined, host: string | undefined) => {
+  if (!origin || LOCAL_ORIGIN.test(origin)) return true;
+  const h = String(host ?? '').toLowerCase();
+  return origin.replace(/^https?:\/\//i, '').toLowerCase() === h && DIRECT_HOST.test(h);
+};
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  if (!originAllowed(origin, req.headers.host)) {
+    res.status(403).json({error: `requests from ${origin} are not allowed: Studio only answers pages served from this computer`});
+    return;
+  }
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
   next();
 });
 
@@ -1083,7 +1130,9 @@ app.post(
           if (steps.export) {
             it.status = 'rendering';
             push();
-            const out = path.join(req.body.outputDir ?? path.join(DATA, 'output'), `${p.name}.mp4`);
+            let out = path.join(req.body.outputDir ?? path.join(DATA, 'output'), `${p.name}.mp4`);
+            // an output folder that is the source folder must not overwrite the source (an .mp4 of the same name)
+            if (path.resolve(out) === path.resolve(it.file)) out = path.join(path.dirname(out), `${p.name}-edited.mp4`);
             await exportAny(structuredClone(p), {output: out, normalizeAudio: true}, 'auto', (pr, stage) => {
               it.status = `${stage} ${Math.round(pr * 100)}%`;
             });
@@ -1131,7 +1180,8 @@ if (fs.existsSync(dist)) {
 }
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({server, path: '/ws'});
+// the same rule for the editor's live connection (browsers do not apply CORS to WebSockets)
+const wss = new WebSocketServer({server, path: '/ws', verifyClient: ({origin, req}: {origin?: string; req: http.IncomingMessage}) => originAllowed(origin, req.headers.host)});
 wss.on('connection', (ws) => {
   sockets.add(ws);
   const p = getProject();

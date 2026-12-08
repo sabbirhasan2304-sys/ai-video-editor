@@ -1,7 +1,12 @@
-# Studio
+# Studio — an open-source AI video editor you drive by talking to an agent
 
 **Studio is a video editor that an AI agent (Claude, or any client of the Model Context Protocol) edits through 33 MCP
 tools while you watch the same timeline in your browser and edit alongside it.**
+
+Say *"cut the pauses, caption it, zoom on the speaker at 0:12, grade it warm and export"* — the agent does it on a
+real timeline and you watch every cut appear. Rendering is **ffmpeg**; titles, lower thirds, kinetic text, shapes,
+counters and 19 caption styles are drawn by a **built-in graphics renderer** that needs no browser. It runs
+**locally**, on your own machine and your own files. Bengali, Arabic and other complex scripts are shaped correctly.
 
 **Licence: MIT, and no paid dependency.** Studio's code is MIT ([LICENSE](LICENSE)). Everything the default install
 needs is free for everyone, companies included: Node.js, ffmpeg, and npm packages under MIT, ISC, BSD, Apache-2.0 or
@@ -33,13 +38,16 @@ and the captions, grade, graphics, zoom and sounds were added through the MCP to
 
 Version 0.2, an early release. Be aware of what has and has not been run:
 
-- **Platforms.** Setup, the tests and the example have been run on **macOS (Apple Silicon)** only. Linux, WSL and
-  native Windows have code paths and instructions but have **not been tested yet**.
-- **Agents.** The MCP server has been tested with the official MCP TypeScript client (the tests, `npm run example`,
-  `npm run smoke`). This repository's `.mcp.json` for Claude Code was not exercised in a full Claude Code session for
-  this release. Other MCP clients were not tried.
+- **Platforms.** Setup, the tests, the smoke test and the example have been run on **macOS (Apple Silicon)** only, with
+  Node.js 22 and 24. Linux, WSL and native Windows have code paths and instructions but have **not been tested yet**.
+  The repository has a CI workflow for Linux and macOS ([.github/workflows/ci.yml](.github/workflows/ci.yml)); it
+  will first run when the repository is on GitHub, so no CI result exists yet.
+- **Agents.** The MCP server has been tested with the official MCP TypeScript client: every one of its tools is called
+  by `npm test`, and `npm run smoke` and `npm run example` edit through it. This repository's `.mcp.json` for Claude
+  Code was not exercised in a full Claude Code session for this release. Other MCP clients were not tried.
 - **Automatic captions** (Whisper) were not run in this release because no engine was installed on the test machine;
-  SRT import was. See [PROGRESS.md](PROGRESS.md) for everything that was run, phase by phase.
+  SRT import was. See [release-checklist.md](release-checklist.md) and [PROGRESS.md](PROGRESS.md) for everything that
+  was run and what is still weak.
 
 ## Install
 
@@ -53,14 +61,14 @@ You need **Node.js 22.12 or newer** and **ffmpeg** (with ffprobe) on your PATH. 
 | Windows | `winget install OpenJS.NodeJS.LTS` | `winget install Gyan.FFmpeg`, then open a new terminal |
 
 ```bash
-git clone https://github.com/OWNER/REPO.git studio
+git clone https://github.com/sabbirhasan2304-sys/ai-video-editor.git studio
 cd studio
 npm start
 ```
 
 On the first run `npm start` checks the prerequisites, runs `npm install`, builds the editor, creates `./studio-data`
-and starts the server. Open **http://127.0.0.1:4000**. (On the test machine, with npm's download cache already
-filled, this took 5 seconds; on a new machine npm first downloads about 230 packages.)
+and starts the server. Open **http://127.0.0.1:4000**. (On the test machine, starting from an empty npm
+download cache, this took 9 seconds: npm downloaded 233 packages, about 70 MB. A slower connection takes longer.)
 
 - `npm run doctor` only checks the prerequisites and prints how to fix anything missing.
 - `npm run setup` (or `./setup.sh`, `setup.cmd` on Windows) installs without starting.
@@ -160,7 +168,7 @@ elsewhere. The full tool list with parameters is in [docs/mcp-tools.md](docs/mcp
 
 ## Features
 
-"Checked" says how each row was last verified for this release: `tests` = `npm test`, `example` = `npm run example`,
+"Checked" says how each row was last verified for this release: `tests` = `npm test`, `smoke test` = `npm run smoke`, `example` = `npm run example`,
 "check scripts" and "browser check" = the end-to-end scripts in `scripts/` that were run during the open-source work.
 The details are in [PROGRESS.md](PROGRESS.md). Parts marked *not re-checked* come from the earlier private version of
 Studio and were not run again for this release.
@@ -168,7 +176,7 @@ Studio and were not run again for this release.
 | Area | What you get | Checked |
 |---|---|---|
 | **Timeline** | Magnetic main track; split (S), trim, ripple-cut an I/O range (X), drag to reorder, snapping, markers and chapters, 200-step undo; lanes for graphics, B-roll, video, zoom, captions, music and sound effects | tests, example, browser check |
-| **Agents** | 33 MCP tools: look (rendered frames, contact sheets, scopes, transcript), analyse (silences, scenes, loudness), edit (one `edit` tool with 35 operations), QA, export. Each agent has its own cursor and activity line in the editor. Review notes: pin a note on a frame, send it to the agent, check its fix | tests, example; review notes *not re-checked* |
+| **Agents** | 33 MCP tools: look (rendered frames, contact sheets, scopes, transcript), analyse (silences, scenes, loudness), edit (one `edit` tool with 35 operations), QA, export. Each agent has its own cursor and activity line in the editor. Review notes: pin a note on a frame, send it to the agent, check its fix | tests (every MCP tool, including the review-note tools), example; the review-notes UI in the editor *not re-checked* |
 | **Cutting** | Silence removal, transcript editing (select words to cut them), filler-word removal, speed 0.25–4× and eased speed ramps (7 presets) | tests, check scripts, example; transcript editing in the editor *not re-checked* |
 | **Captions** | SRT import and export; automatic captions with an optional Whisper engine; 19 caption styles; Bengali text shaped correctly (checked against HarfBuzz) | tests, example (SRT); Whisper not run |
 | **Graphics** | Drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, self-drawing arrow / circle / underline / box / highlighter / tick / cross, counters (Bengali digits too), progress bar, subscribe button, stat / comment / post cards, icon badges, network and growth scenes, picture-in-picture | tests, example, Remotion comparison |
@@ -176,7 +184,7 @@ Studio and were not run again for this release.
 | **Colour** | Lift / gamma / gain, exposure, contrast, saturation, temperature, tint, vignette, per-clip grades, 9 generated 3D LUTs (including S-Log3 → Rec.709) and your own `.cube` files; waveform, vectorscope, histogram | check scripts, example; `.cube` import *not re-checked* |
 | **Audio** | Voice clean-up (denoise, de-ess, compressor, EQ), loudness meters, 11 generated sound effects and 2 music beds, ducking under speech, export at −14 LUFS | check scripts, example (−13.8 LUFS measured) |
 | **Formats** | Presets for 16:9, 9:16, 1:1, 4:5 and a cinematic grade; save your own presets; clip a range into a new 9:16 project | tests |
-| **Output** | MP4 (H.264 + AAC) with the ffmpeg renderer, SRT, thumbnails, YouTube chapter lists, batch processing; 720p proxies for smooth editing of 4K | tests, example, check scripts (thumbnails); batch processing *not re-checked* |
+| **Output** | MP4 (H.264 + AAC) with the ffmpeg renderer, SRT, thumbnails, YouTube chapter lists, batch processing; 720p proxies for smooth editing of 4K | tests (export, thumbnails, chapters, batch), smoke test, example |
 
 ## Optional components
 

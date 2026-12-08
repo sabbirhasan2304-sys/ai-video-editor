@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {Asset, AssetKind} from '../shared/types';
 import {config} from './config.mjs';
+import {videoCodecArgs} from './encoder';
 
 export const FFMPEG = config.ffmpeg;
 export const FFPROBE = config.ffprobe;
@@ -190,6 +191,6 @@ export async function enhanceVoice(file: string, out: string, strength = 0.5): P
 
 /** 720p editing proxy with frequent keyframes so scrubbing in the browser is smooth. */
 export async function makeProxy(file: string, out: string, height = 720): Promise<void> {
-  const enc = config.videoEncoder === 'libx264' ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26'] : ['-c:v', config.videoEncoder, '-b:v', '4M'];
+  const enc = videoCodecArgs('proxy');
   await run(FFMPEG, ['-y', '-v', 'error', '-i', file, '-vf', `scale=-2:${height}`, ...enc, '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out]);
 }
