@@ -30,6 +30,7 @@ export interface Caps {
   whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string};
   graphics: {by: 'builtin' | 'remotion'; requested: string; note: string};
   drawtext: {available: boolean};
+  lottie: {available: boolean; version?: string; reason: string; enable: string; licence: string};
   features: {feature: string; needs: string; needsLabel: string; available: boolean; without: string; enable: string}[];
 }
 export type Selection = {kind: 'segment' | 'zoom' | 'caption' | 'overlay' | 'audio' | 'asset'; id: string} | null;
@@ -249,13 +250,23 @@ export function toast(msg: string, ms = 7000) {
   setTimeout(() => get().error === msg && set({error: null}), ms);
 }
 
-/** Overlays that only the optional Remotion renderer draws (same list as shared/overlay/frame.ts); everything else is built in. */
+/** Overlays the built-in renderer cannot draw by itself (same list as shared/overlay/frame.ts): in exports the optional Lottie engine or Remotion draws them. Everything else is built in. */
 export const REMOTION_ONLY = ['lottie'];
 /** One line: why a Remotion feature is unavailable and how to enable it; null when Remotion is available. */
 export function remotionMissing(what = 'This'): string | null {
   const c = get().caps;
   if (!c || c.remotion.available) return null;
   return `${what} needs the optional Remotion renderer. ${c.remotion.reason}. To enable it: ${c.remotion.enable}.`;
+}
+/**
+ * One line: why a Lottie animation cannot be drawn, and how to enable it; null when it can be.
+ * Either engine draws it in an export - the free Lottie engine (Skia's Skottie) or Remotion - so this must not
+ * ask for Remotion when the Lottie engine is installed.
+ */
+export function lottieMissing(): string | null {
+  const c = get().caps;
+  if (!c || c.lottie?.available || c.remotion.available) return null;
+  return `Lottie animations need the optional Lottie engine. ${c.lottie?.reason ?? 'it is not installed'}. To enable it: ${c.lottie?.enable ?? 'npm run lottie:install'}.`;
 }
 
 export async function loadLibrary() {

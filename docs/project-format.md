@@ -129,7 +129,7 @@ at source seconds; the overlays and audio at timeline seconds.
 | `in`, `out` | source seconds | the part of the asset that plays |
 | `volume` | 0..2 | |
 | `focusX`, `focusY` | 0..1 | the point kept in frame when the output's shape differs from the footage (for example 16:9 footage in a 9:16 project) |
-| `transition` | `{type, duration}` | transition **into** this segment: `none`, `fade`, `dip`, `slide`, `wipe`, `zoom`, `whip`, `flash`, `leak` (see the [optional components](../README.md#optional-components) for which need Remotion) |
+| `transition` | `{type, duration}` | transition **into** this segment: `none`, `fade`, `dip`, `slide`, `wipe`, `zoom`, `whip`, `flash`, `leak`; all of them are drawn by ffmpeg, with no optional component |
 | `speed` | optional 0.25..4 | constant speed; ignored when `ramp` is set |
 | `ramp` | optional `{src, speed}`[] | speed keyframes at source times, eased between them (0.1..16) |
 | `color` | optional partial ColorGrade | applied on top of the project grade |
@@ -181,7 +181,7 @@ fields are kept and ignored.
 | `growth` | `text`, `x`, `y`, `size`, `color` | built-in |
 | `image` | `assetId` (image or video), `x`, `y`, `w`, `h`, `radius`, `border`, `borderColor`, `shadow`, `rotation`, `animation` | built-in (frame) + ffmpeg (video) |
 | `broll` | `assetId`, `in` (source start), `muted` | ffmpeg |
-| `lottie` | `assetId`, `x`, `y`, `w` | optional Remotion only |
+| `lottie` | `assetId`, `x`, `y`, `w` | the optional Lottie engine (or Remotion) |
 
 The exact defaults are in the drawing functions in [`shared/overlay/graphics.ts`](../shared/overlay/graphics.ts).
 

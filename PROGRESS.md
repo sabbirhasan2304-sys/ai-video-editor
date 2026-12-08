@@ -362,12 +362,20 @@ Against that server:
 
 ## Phase O2, part 2: our own graphics renderer replaces Remotion as the default
 
-Status: **done**. Open items are at the end of this section.
+Status: **done**, and partly superseded by later work. Open items are at the end of this section.
 
 Studio now draws every graphic and every caption style itself, in Node, on a canvas, and pipes the frames straight into
 ffmpeg. There is no browser, no React and no paid dependency in this path. The editor's built-in preview runs the same
-drawing code on a browser canvas, so the preview and the export show the same graphics. Remotion is now needed only for
-Lottie animations and a few exact looks. It sits behind a switch for people who already use it.
+drawing code on a browser canvas, so the preview and the export show the same graphics. At the end of this phase
+Remotion was still needed for Lottie animations and a few exact looks. It sits behind a switch for people who already
+use it.
+
+**Superseded since this phase was written.** The ffmpeg renderer was extended to draw the slide, wipe, zoom, whip and
+light-leak transitions, camera shake, the VHS scan lines, the pop / slide / rotation of a video picture-in-picture, the
+blur behind glass panels and the highlighter multiplied into the picture; Lottie animations are drawn by the optional,
+BSD-licensed Lottie engine (Skia's Skottie inside `canvaskit-wasm`). **Nothing in an export needs Remotion any more.**
+Where this section says otherwise, it records the state at the end of the phase. The current table is in README.md and
+`server/optional.mjs`.
 
 ### 1. Choosing the canvas library: the licence check
 
@@ -598,7 +606,11 @@ No other benchmark was run.
 - `node scripts/privacy-scan.mjs` scanned 119 publishable files and reported "Nothing found".
 - **Found and fixed:** the new local runner file `run-oss2.sh` (untracked) contains the drive path and was not git-ignored. The privacy test caught it, and it is now in `.gitignore`. It is a local tooling file like `run-oss.sh` and must be deleted before publishing (see O1, open item 2).
 
-### 5. The feature table (also in README.md and `GET /api/capabilities`)
+### 5. The feature table as it was at the end of this phase
+
+(The current one is in README.md, `server/optional.mjs` and `GET /api/capabilities`: the rows below about transitions,
+shake, VHS, glass blur, the highlighter, video picture-in-picture and Lottie no longer need Remotion. See the note at
+the top of this section.)
 
 | Feature | Needs | Without it |
 |---|---|---|
@@ -627,11 +639,12 @@ No other benchmark was run.
 
 ### Open items
 
-1. **Differences from Remotion that remain** (all listed in the export plan or in the comparison above):
-   - the glass panels do not blur what is behind them;
-   - the highlighter is see-through instead of multiplied;
-   - video picture-in-picture only fades: no pop, slide or rotation;
-   - small 1–4 px text offsets and slightly different glow strengths.
+1. ~~**Differences from Remotion that remain**~~ Done after this phase, except the last item:
+   - ~~the glass panels do not blur what is behind them;~~ the ffmpeg renderer blurs them (the editor's quick preview
+     still does not);
+   - ~~the highlighter is see-through instead of multiplied;~~ it is multiplied into the picture;
+   - ~~video picture-in-picture only fades: no pop, slide or rotation;~~ it pops, slides and rotates;
+   - small 1–4 px text offsets and slightly different glow strengths (still true).
 2. ~~**O3 needs to record in THIRD-PARTY.md:**~~ Done in O3, see below.
    - `@napi-rs/canvas` and everything bundled in its binary, including the MPL-2.0 crates and the components the SBOM leaves without a licence;
    - the Lucide icon outlines (ISC);

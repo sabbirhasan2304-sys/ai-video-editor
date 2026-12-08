@@ -4,7 +4,7 @@
 import type {Overlay, Project} from '../types';
 import {placedCaptions, type PlacedCaption} from '../timeline';
 import {drawCaption} from './captions';
-import {drawComment, drawCounter, drawCover, drawGrowth, drawIcons, drawKinetic, drawLottie, drawNetwork, drawPip, drawPost, drawProgress, drawShape, drawStat, drawSubscribe, drawTextGraphic, type Env} from './graphics';
+import {drawComment, drawCounter, drawCover, drawGrowth, drawIcons, drawKinetic, drawLottie, drawNetwork, drawPip, drawPost, drawProgress, drawShape, drawStat, drawSubscribe, drawTextGraphic, type Env, type UnderPass} from './graphics';
 
 /** Overlay types the built-in renderer draws (everything except B-roll, which ffmpeg composites, and Lottie). */
 export const BUILTIN_TYPES = new Set<Overlay['type']>(['title', 'lowerThird', 'text', 'kinetic', 'shape', 'progress', 'counter', 'subscribe', 'stat', 'comment', 'post', 'icons', 'network', 'growth', 'image']);
@@ -24,6 +24,11 @@ export interface LayerScope {
   captions: boolean;
   /** also draw Lottie overlays (only when the optional Lottie engine is there to draw them) */
   lottie?: boolean;
+  /**
+   * Draw the under-layers (glass blur, highlighter multiply) as well. Off for a preview or a PNG, where there is
+   * no picture underneath for them to change.
+   */
+  under?: boolean;
 }
 
 export interface LayerItems {
@@ -71,7 +76,7 @@ export function drawLayerFrame(env: Env, p: Project, items: LayerItems, t: numbe
   if (c) {
     any = true;
     ctx.save();
-    drawCaption(ctx, c, p.captionStyle, t, env.W, env.H, fps);
+    drawCaption(ctx, c, p.captionStyle, t, env.W, env.H, fps, env);
     ctx.restore();
   }
   return any;
@@ -124,4 +129,29 @@ function drawOverlay(env: Env, p: Project, o: Overlay, t: number) {
       return drawPip(env, o, t, {width: img.width, height: img.height}, (b) => drawCover(env.ctx, img, b));
     }
   }
+}
+
+/**
+ * Which under-layers this window needs: 'blur' where a glass panel sits (stat cards, growth charts, glass
+ * captions) and 'multiply' for the highlighter. Nothing is drawn under the picture when neither is on screen, so
+ * an ordinary edit pays nothing for them.
+ */
+export function underPasses(p: Project, items: LayerItems): UnderPass[] {
+  const out: UnderPass[] = [];
+  const glassCaption = p.captionStyle.enabled && p.captionStyle.preset === 'glass' && items.captions.length > 0;
+  if (glassCaption || items.overlays.some((o) => o.type === 'stat' || o.type === 'growth')) out.push('blur');
+  if (items.overlays.some((o) => o.type === 'shape' && o.shape === 'highlight')) out.push('multiply');
+  return out;
+}
+
+/** Where on the timeline an under-layer has anything in it, so the renderer can skip the rest. */
+export function underIntervals(p: Project, items: LayerItems, kind: UnderPass): {a: number; b: number}[] {
+  const parts =
+    kind === 'multiply'
+      ? items.overlays.filter((o) => o.type === 'shape' && o.shape === 'highlight')
+      : [
+          ...items.overlays.filter((o) => o.type === 'stat' || o.type === 'growth'),
+          ...(p.captionStyle.enabled && p.captionStyle.preset === 'glass' ? items.captions : []),
+        ];
+  return parts.map((x) => ({a: x.start, b: x.end})).sort((x, y) => x.a - y.a);
 }

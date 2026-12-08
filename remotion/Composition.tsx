@@ -2,7 +2,7 @@ import React, {useMemo} from 'react';
 import {AbsoluteFill, Img, OffthreadVideo, Audio, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig, Easing, random} from 'remotion';
 import type {Asset, CaptionStyle, ColorGrade, Effect, Overlay, Project, Word} from '../shared/types';
 import {capTlToSrc, layoutSegments, mergeGrade, placedCaptions, placedZooms, segLocalToSrc, speedOf, type PlacedCaption, type PlacedSegment} from '../shared/timeline';
-import {leakGradientCss, leakIntensity, scanlinesCss} from '../shared/looks';
+import {GLASS_BLUR, leakGradientCss, leakIntensity, scanlinesCss} from '../shared/looks';
 import {fontStack, loadFonts} from './fonts';
 import {LutVideo} from './lut';
 import {Shape, Counter, Subscribe, ProgressBar, LottieOverlay, Kinetic, StatCard, CommentBubble, PostCard, IconRow, Network, Growth} from './graphics';
@@ -661,7 +661,7 @@ const Captions: React.FC<{captions: PlacedCaption[]; style: CaptionStyle; t: num
             {w.w}
           </span>
         )),
-        {background: 'rgba(255,255,255,0.14)', backdropFilter: `blur(${18 * u}px)`, WebkitBackdropFilter: `blur(${18 * u}px)`, border: `${2 * u}px solid rgba(255,255,255,0.35)`, borderRadius: 22 * u, padding: `${12 * u}px ${28 * u}px`, textShadow: '0 2px 8px rgba(0,0,0,.35)', WebkitTextStroke: undefined, fontWeight: style.weight ?? 700},
+        {background: 'rgba(255,255,255,0.14)', backdropFilter: `blur(${GLASS_BLUR * u}px)`, WebkitBackdropFilter: `blur(${GLASS_BLUR * u}px)`, border: `${2 * u}px solid rgba(255,255,255,0.35)`, borderRadius: 22 * u, padding: `${12 * u}px ${28 * u}px`, textShadow: '0 2px 8px rgba(0,0,0,.35)', WebkitTextStroke: undefined, fontWeight: style.weight ?? 700},
       );
     case 'tag':
       // sticker tags: every word on a dark chip, the spoken one on a tilted highlight chip

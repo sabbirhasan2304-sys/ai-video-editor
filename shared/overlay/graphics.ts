@@ -4,6 +4,7 @@
 // Each function draws one overlay at `t` seconds after its start. The look follows the optional Remotion
 // compositions (remotion/graphics.tsx, remotion/Composition.tsx); differences are listed in planOverlays().
 import type {Brand, Overlay} from '../types';
+import {HIGHLIGHT_ALPHA} from '../looks';
 import {easeInOutCubic, easeOutCubic, enterExit, fadeOut, hasBengali, lerp, revealText, spring, toBengaliDigits, type Anim} from './anim';
 import {fontCss, platform} from './fontcss';
 import {ICONS} from './icons';
@@ -11,6 +12,13 @@ import {baselineIn, boxShadow, circleShadow, cssLinearGradient, fontMetrics, pai
 
 /** A decoded picture: an HTMLImageElement in the browser, an @napi-rs/canvas Image on the server. */
 export type Picture = CanvasImageSource & {width: number; height: number};
+
+/**
+ * The layer drawn UNDER the graphics, so the picture itself can be changed where a graphic sits: 'blur' marks where
+ * a glass panel is, 'multiply' carries the highlighter's colour. The canvas draws these on their own passes and the
+ * renderer puts them under the picture; nothing else is painted on them.
+ */
+export type UnderPass = 'blur' | 'multiply';
 
 export interface Env {
   ctx: Ctx;
@@ -27,6 +35,12 @@ export interface Env {
    * fills this with Skottie, the browser preview leaves it out, and neither needs the other's code.
    */
   lotties?: Map<string, {width: number; height: number; duration: number; frame(t: number, w: number, h: number): Picture}>;
+  /** set while this pass is drawing one of the under-layers; everything that is not part of it draws nothing */
+  under?: UnderPass;
+  /** true in the normal pass when under-layers are being drawn too, so what belongs to them is left to them */
+  hasUnder?: boolean;
+  /** runs its argument with painting switched on; the renderer mutes the canvas during an under-pass */
+  paint?: (f: () => void) => void;
 }
 
 const D2R = Math.PI / 180;
@@ -266,11 +280,18 @@ export function drawShape(env: Env, o: Overlay, t: number) {
     ctx.quadraticCurveTo(W * 0.5, H * 0.2, W - sw, H * 0.55);
     ctx.stroke();
   } else if (kind === 'highlight') {
-    // the preview multiplies the marker into the picture; on a separate graphics layer it is see-through instead
-    ctx.globalAlpha *= 0.45;
-    setShadow(ctx);
-    rrect(ctx, 0, H * 0.15, W * draw, H * 0.7, H * 0.1);
-    ctx.fill();
+    // a real marker pen multiplies into the picture, which a layer drawn on top cannot do: the colour goes on the
+    // multiply under-layer and the renderer multiplies it in, so the board stays readable through it
+    const mark = () => {
+      ctx.globalAlpha *= HIGHLIGHT_ALPHA;
+      ctx.fillStyle = color;
+      rrect(ctx, 0, H * 0.15, W * draw, H * 0.7, H * 0.1);
+      ctx.fill();
+    };
+    if (!underFill(env, 'multiply', mark) && !env.hasUnder) {
+      setShadow(ctx);
+      mark();
+    }
   } else if (kind === 'arrow') {
     dash(W + H);
     ctx.beginPath();
@@ -507,8 +528,45 @@ export function drawCover(ctx: Ctx, img: Picture, b: PipBox) {
 }
 
 // ---------------------------------------------------------------- cards
-/** A glass-looking card (the preview also blurs what is behind it; a separate layer cannot, so it is see-through). */
-function glass(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, border: number, stops: [number, string][], deg = 160) {
+/**
+ * Paint something on the under-layer this pass is drawing. Returns true when the caller has nothing more to do:
+ * either it has just drawn its part of an under-layer, or this is another under-layer's pass and it draws nothing.
+ */
+export interface UnderEnv {
+  ctx: Ctx;
+  under?: UnderPass;
+  paint?: (f: () => void) => void;
+}
+export function underFill(env: UnderEnv, kind: UnderPass, f: () => void): boolean {
+  if (!env.under) return false;
+  if (env.under === kind) {
+    const {ctx} = env;
+    ctx.save();
+    // An under-layer is a mask, not a picture: a shadow, a composite mode or a filter the surrounding draw code
+    // happened to leave set would be multiplied into the video or ringed around the blur. Only the inherited alpha
+    // is kept, because a mark fades with the graphic it belongs to.
+    setShadow(ctx);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setLineDash([]);
+    if ('filter' in ctx) (ctx as {filter: string}).filter = 'none';
+    try {
+      (env.paint ?? ((g: () => void) => g()))(f);
+    } finally {
+      ctx.restore();
+    }
+  }
+  return true;
+}
+
+/** A glass-looking card. The picture behind it is blurred by the renderer, which this marks on the under-layer. */
+function glass(env: Env, x: number, y: number, w: number, h: number, r: number, border: number, stops: [number, string][], deg = 160) {
+  const {ctx} = env;
+  if (underFill(env, 'blur', () => {
+    rrect(ctx, x, y, w, h, r);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+  })) return;
   boxShadow(ctx, x, y, w, h, r, {y: 30, blur: 80, color: 'rgba(0,0,0,.45)'});
   rrect(ctx, x, y, w, h, r);
   ctx.fillStyle = cssLinearGradient(ctx, deg, x, y, w, h, stops);
@@ -545,7 +603,7 @@ export function drawStat(env: Env, o: Overlay, t: number) {
   ctx.rotate((o.rotation ?? 0) * D2R);
   ctx.translate(0, (1 - pop) * 50 * u);
   ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
-  glass(ctx, -w / 2, -h / 2, w, h, 40 * s, 2 * u, [
+  glass(env, -w / 2, -h / 2, w, h, 40 * s, 2 * u, [
     [0, 'rgba(255,255,255,.18)'],
     [1, 'rgba(255,255,255,.05)'],
   ]);
@@ -885,7 +943,7 @@ export function drawGrowth(env: Env, o: Overlay, t: number) {
   ctx.translate((o.x ?? 0.5) * W, (o.y ?? 0.6) * H);
   ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
   ctx.translate(-w / 2, -h / 2);
-  glass(ctx, 0, 0, w, h, 34 * s, 2 * u, [
+  glass(env, 0, 0, w, h, 34 * s, 2 * u, [
     [0, 'rgba(20,16,12,.72)'],
     [1, 'rgba(20,16,12,.5)'],
   ]);

@@ -7,10 +7,11 @@
 // drawn here: it needs the optional Remotion renderer.
 import {createCanvas, loadImage, Path2D as NapiPath2D, type Image} from '@napi-rs/canvas';
 import type {Project} from '../../shared/types';
-import {drawLayerFrame, layerItems, type LayerItems, type LayerScope} from '../../shared/overlay/frame';
+import {drawLayerFrame, layerItems, underIntervals, underPasses, type LayerItems, type LayerScope} from '../../shared/overlay/frame';
 import {platform} from '../../shared/overlay/fontcss';
 import type {Ctx} from '../../shared/overlay/text';
-import type {Env, Picture} from '../../shared/overlay/graphics';
+import type {Env, Picture, UnderPass} from '../../shared/overlay/graphics';
+import {createMuted, type Muted} from '../../shared/overlay/mute';
 import {registerFonts} from './fonts';
 import {loadLottie, type LottiePlayer} from './lottie';
 
@@ -26,6 +27,12 @@ export class OverlayLayer {
   private readonly env: Env;
   private readonly items: LayerItems;
   private readonly empty: Buffer;
+  /** the under-layers this window needs, in the order they are stacked into the piped frame */
+  readonly unders: UnderPass[];
+  /** mutes the canvas while an under-pass is drawn, so only the shape that belongs on that layer reaches pixels */
+  private readonly muted: Muted | undefined;
+  /** cached underIntervals(), so frame() does not recompute them 30 times a second */
+  private underIv: {a: number; b: number}[][] | undefined;
 
   private constructor(
     private readonly p: Project,
@@ -40,8 +47,13 @@ export class OverlayLayer {
     this.fps = p.fps;
     this.canvas = createCanvas(this.W, this.H);
     const ctx = this.canvas.getContext('2d') as unknown as Ctx;
-    this.env = {ctx, W: this.W, H: this.H, u: Math.min(this.W, this.H) / 1080, fps: p.fps, brand: p.brand, images, lotties};
     this.items = layerItems(p, A, B, scope);
+    this.unders = scope.under ? underPasses(p, this.items) : [];
+    // During an under-pass the canvas is muted: every paint is a no-op until the one shape that belongs on that
+    // layer asks for it. That way the whole normal drawing code can run - transforms, layout, fonts and all - and
+    // only the glass panel or the marker pen reaches the pixels.
+    this.muted = this.unders.length ? createMuted(ctx) : undefined;
+    this.env = {ctx: this.muted?.ctx ?? ctx, W: this.W, H: this.H, u: Math.min(this.W, this.H) / 1080, fps: p.fps, brand: p.brand, images, lotties, paint: (f) => (this.muted ? this.muted.paint(f) : f())};
     this.empty = Buffer.alloc(this.W * this.H * 4);
   }
 
@@ -80,6 +92,11 @@ export class OverlayLayer {
     return new OverlayLayer(p, A, B, scope, images, lotties);
   }
 
+  /** Where each under-layer has something in it, in the same order as `unders`. */
+  underIntervals(): {a: number; b: number}[][] {
+    return this.unders.map((k) => underIntervals(this.p, this.items, k).map((x) => ({a: Math.max(this.A, x.a), b: Math.min(this.B, x.b)})));
+  }
+
   /** Is there anything to draw at all? */
   get hasContent() {
     return this.items.overlays.length > 0 || this.items.captions.length > 0;
@@ -100,18 +117,59 @@ export class OverlayLayer {
   }
 
   /** Draw the frame at timeline time `t`. Returns false when nothing is on screen. */
-  draw(t: number): boolean {
+  draw(t: number, under?: UnderPass): boolean {
     const {ctx} = this.env;
+    this.env.under = under;
+    this.env.hasUnder = this.unders.length > 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // clearRect is itself a muted method, so the canvas must still be painting here: the clear has to come before
+    // setPainting(false), or nothing is wiped between passes and each layer keeps the one before it.
     ctx.clearRect(0, 0, this.W, this.H);
-    return drawLayerFrame(this.env, this.p, this.items, t);
+    this.muted?.setPainting(!under);
+    try {
+      return drawLayerFrame(this.env, this.p, this.items, t);
+    } finally {
+      this.muted?.setPainting(true);
+    }
   }
 
-  /** RGBA (straight alpha) of frame `i` of the window (frame 0 is at A). */
-  frame(i: number): Buffer {
-    if (!this.draw(this.A + i / this.fps)) return this.empty;
+  /**
+   * The canvas as raw RGBA (straight alpha). getImageData hands back a fresh array every call, so this is a view
+   * over memory nobody else holds: no copy is needed, and the frame is written to ffmpeg's stdin as it is.
+   */
+  private pixels(): Buffer {
     const d = this.env.ctx.getImageData(0, 0, this.W, this.H).data;
     return Buffer.from(d.buffer, d.byteOffset, d.byteLength);
+  }
+
+  /** The canvas as raw RGBA, copied straight into one band of a stacked frame. */
+  private pixelsInto(dst: Buffer, at: number): void {
+    const d = this.env.ctx.getImageData(0, 0, this.W, this.H).data;
+    Buffer.from(d.buffer, d.byteOffset, d.byteLength).copy(dst, at);
+  }
+
+  /**
+   * Frame `i` of the window (frame 0 is at A), as raw RGBA: the graphics layer, and under it one full frame for
+   * each under-layer, stacked top to bottom. One pipe carries them all, so the renderer crops them apart instead
+   * of opening a file descriptor for each.
+   */
+  frame(i: number): Buffer {
+    const t = this.A + i / this.fps;
+    if (!this.unders.length) return this.draw(t) ? this.pixels() : this.empty;
+    // One allocation for the whole stack, each band copied in once. A fresh buffer per frame rather than a reused
+    // one on purpose: stdin.write may still hold the previous frame when it returns, so overwriting it would
+    // corrupt what ffmpeg has not read yet.
+    const band = this.W * this.H * 4;
+    const dst = Buffer.alloc(band * (1 + this.unders.length));
+    if (this.draw(t)) this.pixelsInto(dst, 0);
+    const iv = (this.underIv ??= this.underIntervals());
+    this.unders.forEach((k, j) => {
+      // Drawing an under-layer costs a whole extra canvas pass, so only the frames its graphic is actually on
+      // screen for pay it. Outside that the band stays zeroed, which is what an empty layer looks like.
+      const on = iv[j].some((x) => t >= x.a - 0.5 / this.fps && t <= x.b);
+      if (on && this.draw(t, k)) this.pixelsInto(dst, band * (j + 1));
+    });
+    return dst;
   }
 
   /** Let go of the Lottie engine's surfaces; the layer cannot be drawn after this. */

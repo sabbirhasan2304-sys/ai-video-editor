@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {fmt, projectDuration} from '../shared/timeline';
-import {api, op, remotionMissing, set, toast, useStore} from './store';
+import {api, op, lottieMissing, set, toast, useStore} from './store';
 
 export function MediaPool() {
   const project = useStore((s) => s.project)!;
@@ -68,7 +68,7 @@ export function MediaPool() {
             <div className="asset-actions">
               {(a.kind === 'video' || a.kind === 'image') && <button title="Append to main track" onClick={(e) => { e.stopPropagation(); op({type: 'insert_segment', assetId: a.id, in: 0, out: a.kind === 'image' ? 5 : a.duration}); }}>＋</button>}
               {(a.kind === 'video' || a.kind === 'image') && <button title="B-roll at playhead" onClick={(e) => { e.stopPropagation(); op({type: 'add_overlay', overlay: {type: a.kind === 'image' ? 'image' : 'broll', assetId: a.id, start: time, end: time + Math.min(4, a.duration || 4), in: 0, x: 0.5, y: 0.5, w: 0.4, animation: 'fade', muted: true}}); }}>B</button>}
-              {a.kind === 'lottie' && <button title="Add animation at playhead" onClick={(e) => { e.stopPropagation(); const missing = remotionMissing('Lottie animations'); if (missing) return toast(missing); op({type: 'add_overlay', overlay: {type: 'lottie', assetId: a.id, start: time, end: time + Math.max(1, a.duration), x: 0.5, y: 0.5, w: 0.35}}); }}>✨</button>}
+              {a.kind === 'lottie' && <button title="Add animation at playhead" onClick={(e) => { e.stopPropagation(); const missing = lottieMissing(); if (missing) return toast(missing); op({type: 'add_overlay', overlay: {type: 'lottie', assetId: a.id, start: time, end: time + Math.max(1, a.duration), x: 0.5, y: 0.5, w: 0.35}}); }}>✨</button>}
               {(a.kind === 'audio' || a.hasAudio) && <button title="Add as music under the timeline" onClick={(e) => { e.stopPropagation(); op({type: 'add_audio', clip: {assetId: a.id, start: 0, in: 0, out: Math.min(a.duration, Math.max(1, projectDuration(project))), volume: 0.5, fadeIn: 1, fadeOut: 2, duck: true}}); }}>♪</button>}
             </div>
           </div>

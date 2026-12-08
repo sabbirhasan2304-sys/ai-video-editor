@@ -91,7 +91,7 @@ export function checkPrereqs(cfg, opts = {}) {
   }
 
   const rem = remotionStatus(cfg);
-  checks.push({name: 'Remotion renderer (optional)', ok: rem.available, required: false, detail: rem.available ? `installed (${rem.version})` : `${rem.reason} - graphics and captions are drawn by the built-in renderer; only Lottie animations need Remotion`, fix: rem.available ? undefined : rem.installed ? undefined : REMOTION_ENABLE});
+  checks.push({name: 'Remotion renderer (optional)', ok: rem.available, required: false, detail: rem.available ? `installed (${rem.version})` : `${rem.reason} - nothing in an export needs it: graphics, captions, transitions and effects are drawn by the built-in renderer and ffmpeg. It adds a frame-exact player in the editor and the storyboard workspace`, fix: rem.available ? undefined : rem.installed ? undefined : REMOTION_ENABLE});
 
   if (opts.python !== false) {
     const {python: pyOk, pythonVersion, engines} = detectWhisper(cfg);

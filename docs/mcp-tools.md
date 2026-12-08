@@ -205,7 +205,7 @@ CAPTIONS: add_caption{start,end,text} | update_caption{id,text?,words?:[{t0,t1,w
   caption presets: classic|karaoke|lime|stagger|minimal|box|outline|kinetic(one word at a time)|neon|lectureBar(board classes)|underline|gradient|shadow3d|reveal|bounce|duo|glass|tag(sticker tags)|focus
 OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} | delete_overlay{id}
   title{text,subtitle} | lowerThird{text,subtitle} | text{text,x,y,size,color,font,animation:none|fade|pop|slide|typewriter|words}
-  MOTION GRAPHICS - drawn by the built-in renderer (frames, preview and exports); only lottie needs the optional Remotion renderer:
+  MOTION GRAPHICS - drawn by the built-in renderer (frames, preview and exports), with no optional component; only lottie needs one (the free Lottie engine):
   kinetic{text ("*word*" = accent colour, "\n" = line break),x,y,size,rotation,font} – big stacked motion typography for hooks
   shape{shape:arrow|circle|underline|box|highlight|check|cross,x,y,w,h,rotation,color,stroke} – draws itself on; use to point at board text
   counter{from,to,prefix,suffix,text,x,y,size} | progress{size,color} (set start 0, end = duration) | subscribe{text,subtitle,x,y}

@@ -3,7 +3,7 @@ import {Heading, PanelBottom, Type, Zap, Circle, MoveUpRight, Underline, Highlig
 import type {ColorGrade, EffectType, Overlay, Project, RGB, TransitionType} from '../shared/types';
 import {fmt, layoutSegments, mergeGrade, placedCaptions, placedZooms, speedOf, speedAt, RAMP_PRESETS, type PlacedSegment} from '../shared/timeline';
 import {FONTS} from '../shared/fonts';
-import {api, loadLibrary, REMOTION_ONLY, op, remotionMissing, set, toast, useStore} from './store';
+import {api, loadLibrary, REMOTION_ONLY, op, lottieMissing, set, toast, useStore} from './store';
 import {seek} from './player';
 import {LibraryPanel} from './Library';
 import {Transcript} from './Transcript';
@@ -68,9 +68,10 @@ function Inspect() {
   const sel = useStore((s) => s.selection);
   const time = useStore((s) => s.time);
   if (!sel || sel.kind === 'asset') {
-    // every graphic here is drawn by the built-in renderer; only Lottie (added from the media pool) needs Remotion
+    // every graphic here is drawn by the built-in renderer; only Lottie needs an optional component, and this gate
+    // still asks for Remotion, although the free Lottie engine draws it in exports too
     const add = (overlay: Omit<Overlay, 'id'>) => {
-      const missing = REMOTION_ONLY.includes(overlay.type) ? remotionMissing('Lottie animations') : null;
+      const missing = REMOTION_ONLY.includes(overlay.type) ? lottieMissing() : null;
       if (missing) return toast(missing);
       return op({type: 'add_overlay', overlay});
     };

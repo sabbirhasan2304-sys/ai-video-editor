@@ -64,7 +64,7 @@ server.registerTool('capabilities', {description: 'What this Studio installation
   const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; lottie: {available: boolean; version?: string; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; graphics: {by: string; note: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
   return text({
     renderer: c.renderer,
-    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}. Needed only for blur behind glass cards and captions, and for the highlighter multiplied into the picture - do not suggest it for anything else`,
+    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}. Nothing in an export needs it: it adds a frame-exact player in the editor and the storyboard workspace. Never suggest installing it to get a look`,
     lottieAnimations: c.lottie.available ? `available (the free Lottie engine${c.lottie.version ? ` ${c.lottie.version}` : ''})` : `unavailable: ${c.lottie.reason}. To enable: ${c.lottie.enable} (free for everyone)`,
     automaticCaptions: c.whisper.available ? `available (${c.whisper.engines.join(', ')})` : `unavailable: ${c.whisper.reason}. Instead: ${c.whisper.fallback}`,
     graphics: c.graphics.by === 'remotion' ? 'drawn by Remotion (STUDIO_GRAPHICS=remotion)' : `drawn by the built-in renderer: every graphic and caption style, with no optional component${c.graphics.note ? `. ${c.graphics.note}` : ''}`,
@@ -158,7 +158,7 @@ CAPTIONS: add_caption{start,end,text} | update_caption{id,text?,words?:[{t0,t1,w
   caption presets: classic|karaoke|lime|stagger|minimal|box|outline|kinetic(one word at a time)|neon|lectureBar(board classes)|underline|gradient|shadow3d|reveal|bounce|duo|glass|tag(sticker tags)|focus
 OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} | delete_overlay{id}
   title{text,subtitle} | lowerThird{text,subtitle} | text{text,x,y,size,color,font,animation:none|fade|pop|slide|typewriter|words}
-  MOTION GRAPHICS - drawn by the built-in renderer (frames, preview and exports); only lottie needs the optional Remotion renderer:
+  MOTION GRAPHICS - drawn by the built-in renderer (frames, preview and exports), with no optional component; only lottie needs one (the free Lottie engine):
   kinetic{text ("*word*" = accent colour, "\\n" = line break),x,y,size,rotation,font} – big stacked motion typography for hooks
   shape{shape:arrow|circle|underline|box|highlight|check|cross,x,y,w,h,rotation,color,stroke} – draws itself on; use to point at board text
   counter{from,to,prefix,suffix,text,x,y,size} | progress{size,color} (set start 0, end = duration) | subscribe{text,subtitle,x,y}

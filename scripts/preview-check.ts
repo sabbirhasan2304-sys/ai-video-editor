@@ -91,7 +91,7 @@ try {
   if (!remotion) {
     // graphics and captions are drawn on a canvas by shared/overlay (the same code as the export)
     const inkNow = async () =>
-      js(`(() => { const c = document.querySelector('.native-preview canvas'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 3; k < d.length; k += 16) if (d[k] > 64) n++; return n; })()`);
+      js(`(() => { const c = document.querySelector('.native-preview canvas.graphics'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 3; k < d.length; k += 16) if (d[k] > 64) n++; return n; })()`);
     const ink = await inkNow();
     ok('built-in preview: the graphics canvas is there and has drawn graphics or captions', ink > 0, `${ink} sampled pixels`);
   }

@@ -258,7 +258,7 @@ function Preview() {
         <NotesButton />
         {canRemotion && (
           <button
-            title="Preview engine: built-in (fast; graphics drawn like the export) or Remotion (frame-exact, also draws Lottie)"
+            title="Preview engine: built-in (fast; graphics drawn like the export, without the glass blur) or Remotion (frame-exact, also draws Lottie)"
             onClick={() => {
               const m = mode === 'remotion' ? 'native' : 'remotion';
               localStorage.setItem('studio.preview', m);

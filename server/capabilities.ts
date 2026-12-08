@@ -1,6 +1,6 @@
-// What this installation can do right now: the optional components (Remotion, Whisper, drawtext) and the
-// feature table that says which feature needs which of them. Served at GET /api/capabilities for the editor UI and
-// the MCP tools, so both can show unavailable features with one plain line on why and how to enable them.
+// What this installation can do right now: the optional components (the Lottie engine, Whisper, drawtext, Remotion)
+// and the feature table that says which feature needs which of them. Served at GET /api/capabilities for the editor
+// UI and the MCP tools, so both can show unavailable features with one plain line on why and how to enable them.
 import {config} from './config.mjs';
 import {remotionStatus, FEATURES, COMPONENTS, WHISPER_ENABLE, REMOTION_LICENCE, LOTTIE_ENABLE, LOTTIE_LICENCE} from './optional.mjs';
 import {detectWhisper} from './prereqs.mjs';

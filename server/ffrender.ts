@@ -29,6 +29,8 @@ import {FFMPEG} from './media';
 import {config} from './config.mjs';
 import {videoCodecArgs} from './encoder';
 import {OverlayLayer, REMOTION_ONLY_TYPES, isVideoPip, pipMaskPng} from './overlay';
+import type {UnderPass} from '../shared/overlay/graphics';
+import {GLASS_BLUR} from '../shared/looks';
 import {lottieDir} from './overlay/lottie';
 import {pipBox} from '../shared/overlay/graphics';
 
@@ -80,14 +82,14 @@ export function planFfmpeg(p: Project, caps: FfCaps): FfPlan {
   const approximated: string[] = [];
   const segs = layoutSegments(p);
   const graphics = graphicsBy(caps);
-  // graphics are drawn on a separate layer (by either renderer): it cannot blur or multiply the picture under it
-  if (p.overlays.some((o) => o.type === 'shape' && o.shape === 'highlight')) approximated.push('highlighter: drawn see-through instead of multiplied into the picture');
-  const glass = [p.overlays.some((o) => o.type === 'stat') && 'stat cards', p.overlays.some((o) => o.type === 'growth') && 'growth charts', p.captionStyle.enabled && p.captions.length && p.captionStyle.preset === 'glass' && 'glass captions'].filter(Boolean);
-  if (glass.length) approximated.push(`${glass.join(', ')}: the glass panel does not blur the picture behind it`);
   if (graphics === 'builtin') {
     const lottie = p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type));
     if (lottie.length && !caps.remotion && !caps.lottie) omitted.push(`${plural(lottie.length, 'Lottie animation')}: Lottie needs the optional Lottie engine (npm run lottie:install) or Remotion`);
-
+  } else if (p.captionStyle.enabled && p.captionStyle.preset === 'glass' && p.captions.length) {
+    // With STUDIO_GRAPHICS=remotion the cards are drawn by Remotion, which blurs its own backdrop, but the
+    // captions are still drawn by the built-in layer - and the under-layers that carry the blur are not sent in
+    // that mode. So this one look really is simplified, and saying so is the honest answer.
+    approximated.push('glass captions are not blurred behind when Remotion draws the graphics (STUDIO_GRAPHICS=remotion)');
   }
   const captions: FfPlan['captions'] = p.captionStyle.enabled && p.captions.length ? 'burned in' : 'none';
   const tr = [...new Set(segs.filter((s, i) => s.transition.duration > 0 && !EXACT_TRANSITIONS.has(s.transition.type) && !(i === 0 && s.transition.type === 'fade')).map((s) => s.transition.type))];
@@ -195,7 +197,14 @@ export interface GraphFiles {
   /** transparent graphics clips from the optional Remotion renderer (Lottie, or all graphics with STUDIO_GRAPHICS=remotion), times relative to the window start */
   gfx: {file: string; start: number; end: number}[];
   /** the built-in overlay layer arrives as raw RGBA frames on stdin; ffmpeg blends it inside these timeline intervals */
-  canvas?: {intervals: {a: number; b: number}[]};
+  canvas?: {
+    intervals: {a: number; b: number}[];
+    /**
+     * Layers that go UNDER the picture, stacked below the graphics in the same piped frame: 'blur' marks where a
+     * glass panel sits, 'multiply' carries the highlighter. Empty for an ordinary edit, which then pays nothing.
+     */
+    unders?: {kind: UnderPass; intervals: {a: number; b: number}[]}[];
+  };
   /** rounded-corner masks (PNG) of video picture-in-picture overlays, by overlay id */
   pipMasks?: Map<string, string>;
 }
@@ -507,13 +516,51 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
       vl = nl;
     }
   }
-  // ---- the built-in overlay layer: raw RGBA frames on stdin, one per output frame from the window start
+  // ---- the built-in overlay layer: raw RGBA frames on stdin, one per output frame from the window start.
+  // The under-layers (glass blur, highlighter) ride in the same frame, stacked below the graphics, so one pipe
+  // carries everything and ffmpeg crops them apart.
   if (files.canvas && files.canvas.intervals.length) {
-    const i = add('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(FPS), '-i', 'pipe:0');
-    const iv = files.canvas.intervals;
-    const en = iv.length <= 200 ? `:enable='${iv.map((x) => `between(t,${n(T(x.a) - 0.5 / FPS)},${n(T(x.b))})`).join('+')}'` : '';
+    const unders = files.canvas.unders ?? [];
+    const i = add('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H * (1 + unders.length)}`, '-framerate', String(FPS), '-i', 'pipe:0');
+    const when = (iv: {a: number; b: number}[]) => (iv.length && iv.length <= 200 ? `enable='${iv.map((x) => `between(t,${n(T(x.a) - 0.5 / FPS)},${n(T(x.b))})`).join('+')}'` : '');
+    let top = `${i}:v`;
+    if (unders.length) {
+      const parts = [`top${i}`, ...unders.map((_, k) => `un${i}_${k}`)];
+      graph.push(`[${i}:v]split=${parts.length}${parts.map((x) => `[sp${x}]`).join('')}`);
+      parts.forEach((lab, k) => graph.push(`[sp${lab}]crop=${W}:${H}:0:${H * k},setsar=1[${lab}]`));
+      top = parts[0];
+      unders.forEach((un, k) => {
+        const lab = parts[k + 1];
+        const next = `ub${i}_${k}`;
+        // Every under-layer is gated to the seconds its graphic is actually on screen. Without that the pen's
+        // multiply and the panel's blur would run on every frame of the export to produce the picture unchanged.
+        const w = when(un.intervals);
+        const g = w ? `:${w}` : '';
+        if (un.kind === 'blur') {
+          // blur a copy of the picture and let the panel's own shape decide where it shows through
+          const sigma = n(Math.max(0.5, GLASS_BLUR * u));
+          graph.push(`[${vl}]split=2[gb${i}_${k}a][gb${i}_${k}b]`);
+          graph.push(`[gb${i}_${k}b]gblur=sigma=${sigma}${g}[gb${i}_${k}c]`);
+          graph.push(`[${lab}]alphaextract[gb${i}_${k}m]`);
+          graph.push(`[gb${i}_${k}c][gb${i}_${k}m]alphamerge[gb${i}_${k}d]`);
+          graph.push(`[gb${i}_${k}a][gb${i}_${k}d]overlay=x=0:y=0:eof_action=pass:format=auto${g}[${next}]`);
+        } else {
+          // the marker pen: its colour over white, multiplied into the picture. White changes nothing, so the
+          // layer is a no-op wherever the pen is not.
+          // both sides must be RGB: blend multiplies plane by plane, and on YUV that multiplies the colour
+          // difference channels, which is not a colour operation at all
+          const wi = add('-f', 'lavfi', '-i', `color=c=white:s=${W}x${H}:r=${FPS}:d=${n(D)}`);
+          graph.push(`[${wi}:v]format=gbrp[mw${i}_${k}]`);
+          graph.push(`[mw${i}_${k}][${lab}]overlay=x=0:y=0:eof_action=pass:format=gbrp${g}[ml${i}_${k}]`);
+          graph.push(`[${vl}]format=gbrp[mb${i}_${k}]`);
+          graph.push(`[mb${i}_${k}][ml${i}_${k}]blend=all_mode=multiply:shortest=1${g}[${next}]`);
+        }
+        vl = next;
+      });
+    }
+    const en = when(files.canvas.intervals);
     const next = `cv${i}`;
-    graph.push(`[${vl}][${i}:v]overlay=x=0:y=0:eof_action=pass:format=auto${en}[${next}]`);
+    graph.push(`[${vl}][${top}]overlay=x=0:y=0:eof_action=pass:format=auto${en ? `:${en}` : ''}[${next}]`);
     vl = next;
   }
   // ---- logo
@@ -681,8 +728,10 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
       }
     }
     // ---- the built-in overlay layer (all graphics and captions; only captions when Remotion draws the graphics)
-    const layer = await OverlayLayer.create(p, A, B, {overlays: !byRemotion, captions: true, lottie: !byRemotion && !!opts.caps.lottie});
+    const layer = await OverlayLayer.create(p, A, B, {overlays: !byRemotion, captions: true, lottie: !byRemotion && !!opts.caps.lottie, under: !byRemotion});
     const intervals = layer.hasContent ? layer.intervals() : [];
+    const underIv = layer.underIntervals();
+    const unders = layer.unders.map((kind, k) => ({kind, intervals: underIv[k]}));
     const pipMasks = new Map<string, string>();
     if (!byRemotion) {
       const u = Math.min(p.width, p.height) / 1080;
@@ -696,7 +745,7 @@ export async function ffmpegRender(p: Project, opts: FfRenderOptions, onProgress
       }
     }
     const logo = p.brand.logoAssetId ? p.assets.find((a) => a.id === p.brand.logoAssetId)?.path : undefined;
-    const g = buildGraph(p, A, B, {lutDir: opts.lutDir, logo, gfx, canvas: intervals.length ? {intervals} : undefined, pipMasks}, {still: opts.still, scale: opts.scale, normalizeAudio: opts.normalizeAudio, caps: opts.caps});
+    const g = buildGraph(p, A, B, {lutDir: opts.lutDir, logo, gfx, canvas: intervals.length ? {intervals, unders} : undefined, pipMasks}, {still: opts.still, scale: opts.scale, normalizeAudio: opts.normalizeAudio, caps: opts.caps});
     const scriptFile = path.join(tmp, 'graph.txt');
     fs.writeFileSync(scriptFile, g.graph);
     fs.mkdirSync(path.dirname(opts.output), {recursive: true});

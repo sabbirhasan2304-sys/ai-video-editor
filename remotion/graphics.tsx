@@ -1,6 +1,7 @@
 // Motion-graphics overlays: annotation shapes for the board, counters, progress bar,
 // subscribe button, Lottie (After Effects / Bodymovin) animations and kinetic typography.
 import React, {useEffect, useState} from 'react';
+import {GLASS_BLUR, HIGHLIGHT_ALPHA} from '../shared/looks';
 import {AbsoluteFill, Easing, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Lottie, type LottieAnimationData} from '@remotion/lottie';
 import {Briefcase, User, Users, BookOpen, Heart, Star, Rocket, Mic, Camera, Globe, TrendingUp, Sparkles, Target, Lightbulb, Play, MessageCircle, Send, Home, GraduationCap, Building2, Wrench} from 'lucide-react';
@@ -38,7 +39,7 @@ export const Shape: React.FC<{o: Overlay}> = ({o}) => {
     const len = W * 1.1;
     el = <path d={`M ${sw} ${H * 0.6} Q ${W * 0.5} ${H * 0.2} ${W - sw} ${H * 0.55}`} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" style={dash(len)} />;
   } else if (kind === 'highlight') {
-    el = <rect x={0} y={H * 0.15} width={W * draw} height={H * 0.7} rx={H * 0.1} fill={o.color ?? '#ffe94d'} opacity={0.45} style={{mixBlendMode: 'multiply'}} />;
+    el = <rect x={0} y={H * 0.15} width={W * draw} height={H * 0.7} rx={H * 0.1} fill={o.color ?? '#ffe94d'} opacity={HIGHLIGHT_ALPHA} style={{mixBlendMode: 'multiply'}} />;
   } else if (kind === 'arrow') {
     const len = W + H;
     const head = Math.min(W, H) * 0.35 + sw * 2;
@@ -217,7 +218,7 @@ export const StatCard: React.FC<{o: Overlay; brand: Brand}> = ({o, brand}) => {
           position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.63) * 100}%`,
           transform: `translate(-50%,-50%) rotate(${o.rotation ?? 0}deg) translateY(${(1 - pop) * 50 * u}px) scale(${0.85 + 0.15 * pop})`, opacity: Math.min(1, pop * 1.4),
           background: 'linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.05))', border: `${2 * u}px solid rgba(255,255,255,.22)`,
-          borderRadius: 40 * s, padding: `${34 * s}px ${60 * s}px`, backdropFilter: 'blur(18px)', boxShadow: '0 30px 80px rgba(0,0,0,.45)',
+          borderRadius: 40 * s, padding: `${34 * s}px ${60 * s}px`, backdropFilter: `blur(${GLASS_BLUR * u}px)`, boxShadow: '0 30px 80px rgba(0,0,0,.45)',
           textAlign: 'center', minWidth: 440 * s, fontFamily: fontStack(o.font ?? brand.font),
         }}
       >
@@ -406,7 +407,7 @@ export const Growth: React.FC<{o: Overlay; brand: Brand}> = ({o, brand}) => {
   return (
     <AbsoluteFill style={{opacity: fadeOut(t, dur)}}>
       <div style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.6) * 100}%`, transform: `translate(-50%,-50%) scale(${0.85 + 0.15 * pop})`, opacity: Math.min(1, pop * 1.5),
-        width: (W + 60) * s, padding: 30 * s, borderRadius: 34 * s, background: 'linear-gradient(160deg, rgba(20,16,12,.72), rgba(20,16,12,.5))', border: `${2 * u}px solid rgba(255,255,255,.18)`, backdropFilter: 'blur(14px)', boxShadow: '0 30px 80px rgba(0,0,0,.45)'}}>
+        width: (W + 60) * s, padding: 30 * s, borderRadius: 34 * s, background: 'linear-gradient(160deg, rgba(20,16,12,.72), rgba(20,16,12,.5))', border: `${2 * u}px solid rgba(255,255,255,.18)`, backdropFilter: `blur(${GLASS_BLUR * u}px)`, boxShadow: '0 30px 80px rgba(0,0,0,.45)'}}>
         <div style={{display: 'flex', alignItems: 'center', gap: 12 * s, fontFamily: fontStack(o.font ?? 'Anton'), color: '#fff', fontSize: 50 * s, letterSpacing: 1, marginBottom: 12 * s, textTransform: 'uppercase'}}>
           <TrendingUp size={52 * s} color={acc} /> {o.text ?? 'Opportunities'}
         </div>

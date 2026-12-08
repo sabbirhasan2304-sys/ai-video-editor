@@ -4,9 +4,10 @@
 // (server/overlay, a canvas from the npm package @napi-rs/canvas, MIT). Everything below is optional:
 //   - The Lottie engine (canvaskit-wasm, BSD-3-Clause, free for everyone) plays Lottie animations. `npm run
 //     lottie:install`; it is out of the default install only because the WebAssembly build is about 8 MB.
-//   - Remotion (NOT MIT: free for individuals and companies of up to three people, paid above that) renders the exact
-//     versions of a few effects, Lottie animations as well, and (with STUDIO_GRAPHICS=remotion) all graphics. It lives
-//     in remotion/node_modules and is installed only by `npm run remotion:install`.
+//   - Remotion (NOT MIT: free for individuals and companies of up to three people, paid above that) adds its
+//     frame-exact player in the editor and the storyboard workspace, draws Lottie as well, and (with
+//     STUDIO_GRAPHICS=remotion) all graphics, for people who already use it. Nothing in an export needs it any more.
+//     It lives in remotion/node_modules and is installed only by `npm run remotion:install`.
 //   - Python with a Whisper engine makes automatic captions. Without it, captions come from an imported SRT file.
 //   - An ffmpeg build with drawtext prints timestamps on contact sheets.
 //
@@ -55,11 +56,11 @@ export const FEATURES = [
   {feature: 'Graphics in exports, drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, shapes (arrow, circle, underline, box, highlighter, tick, cross), counters (with Bengali digits), progress bar, subscribe button, picture-in-picture frames, stat / comment / post cards, icon badges, network, growth chart', needs: 'ffmpeg', without: '-'},
   {feature: 'Captions burned into the picture, in all 19 caption styles (Bengali shaped correctly)', needs: 'ffmpeg', without: '-'},
   {feature: 'Transitions: fade, dip, flash, slide, wipe, zoom, whip and the light leak; camera shake; the VHS look with its scan lines', needs: 'ffmpeg', without: '-'},
-  {feature: 'Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs are not shown)', needs: 'ffmpeg', without: '-'},
+  {feature: 'Blur behind glass cards, growth charts and glass captions, and the highlighter multiplied into the picture, from a layer drawn under the graphics', needs: 'ffmpeg', without: '-'},
+  {feature: 'Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs and the blur behind glass panels are not shown; the export draws both)', needs: 'ffmpeg', without: '-'},
   {feature: 'Agent "eyes": rendered frames, contact sheets, scopes, thumbnails', needs: 'ffmpeg', without: '-'},
   {feature: 'Timestamps printed on contact sheets', needs: 'drawtext', without: 'contact sheets have no labels'},
   {feature: 'Lottie animations (After Effects / Bodymovin, LottieFiles)', needs: 'lottie', without: 'shown as a labelled box in the preview, left out of exports and listed. The optional Remotion renderer draws them too'},
-  {feature: 'The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture', needs: 'remotion', without: 'the ffmpeg renderer draws glass panels without blur and the highlighter see-through; the export lists these. Everything else - transitions, shake, VHS, Lottie and the pop, slide and rotation of a video picture-in-picture - is drawn without Remotion'},
   {feature: 'Frame-exact Remotion player in the editor', needs: 'remotion', without: 'the built-in preview'},
   {feature: 'Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion)', needs: 'remotionGraphics', without: 'the built-in renderer draws them'},
   {feature: 'Storyboard workspace (a separate Remotion project you point STORYBOARD_DIR at)', needs: 'remotion', without: 'off; the Storyboard tab says how to turn it on'},

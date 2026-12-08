@@ -1198,7 +1198,7 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 server.listen(PORT, config.host, () => {
   console.log(`Studio server on ${config.internalUrl}  (data: ${DATA})`);
   const c = capabilities();
-  console.log(`renderer: ${c.renderer}.${c.remotion.available ? '' : ` ${c.remotion.reason}; it is needed only for blur behind glass panels and the multiplied highlighter (to enable it: ${c.remotion.enable})`}${c.graphics.note ? ` ${c.graphics.note}.` : ''}`);
+  console.log(`renderer: ${c.renderer}.${c.remotion.available ? '' : ` ${c.remotion.reason}; nothing in an export needs it (to enable it: ${c.remotion.enable})`}${c.graphics.note ? ` ${c.graphics.note}.` : ''}`);
   console.log(`captions: ${c.whisper.available ? `automatic (${c.whisper.engines.join(', ')})` : `SRT import only (${c.whisper.reason})`}; burned in by the built-in renderer`);
   void fsp.mkdir(path.join(DATA, 'output'), {recursive: true});
   void startStoryboard();

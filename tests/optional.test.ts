@@ -78,7 +78,8 @@ test('ffmpeg plan without Remotion: graphics and captions by the built-in render
   assert.deepEqual(plan.omitted, ['1 Lottie animation: Lottie needs the optional Lottie engine (npm run lottie:install) or Remotion']);
   // every transition is ffmpeg's own now: slide, wipe, zoom and whip through xfade, the light leak as its glow
   assert.ok(!plan.approximated.some((x) => /slide|wipe|zoom|whip|leak/.test(x)), `a transition ffmpeg draws is still reported as approximated: ${plan.approximated.join('; ')}`);
-  assert.ok(plan.approximated.some((x) => x.includes('highlighter')));
+  // the glass panel and the highlighter are drawn into the picture now, from the layer under the graphics
+  assert.ok(!plan.approximated.some((x) => /highlighter|glass/.test(x)), `still reported as simplified: ${plan.approximated.join('; ')}`);
 });
 
 test('ffmpeg plan with Remotion: Lottie is drawn; STUDIO_GRAPHICS=remotion hands all graphics to Remotion', () => {

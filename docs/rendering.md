@@ -1,7 +1,9 @@
 # Rendering, and how to add your own graphic, effect or preset
 
-Studio renders with **ffmpeg** plus its own **built-in graphics renderer**. Neither needs a browser or a paid library.
-The optional Remotion renderer is described at the end.
+Studio renders with **ffmpeg** plus its own **built-in graphics renderer**. Neither needs a browser or a paid library,
+and nothing in an export needs Remotion. Lottie animations are drawn by the optional, BSD-licensed Lottie engine
+(Skia's Skottie inside `canvaskit-wasm`, `npm run lottie:install`; `server/overlay/lottie.ts`). The optional Remotion
+renderer is described at the end.
 
 ## The ffmpeg renderer (`server/ffrender.ts`)
 
@@ -26,8 +28,10 @@ asks for with `view_frame`. The graph is built in `buildGraph()`:
    the example measured −13.8 LUFS).
 7. **Encode.** H.264 with `FAST_ENCODER` (`h264_videotoolbox` on macOS, `libx264` elsewhere) and AAC.
 
-`planFfmpeg()` runs before every export and lists what will be left out or simplified (for example a Lottie
-animation without Remotion, or a slide transition drawn as a fade). The export job and the editor show that list.
+`planFfmpeg()` runs before every export and lists what will be left out or simplified: a Lottie animation when
+neither the Lottie engine nor Remotion is installed, a fade between clips drawn as a dip through black, and speed
+ramps playing in short constant-speed steps. Nothing else is left out, and nothing needs Remotion. The export job and
+the editor show that list.
 
 ## The built-in graphics renderer (`shared/overlay/`, `server/overlay/`)
 
@@ -188,5 +192,8 @@ With `npm run remotion:install` (Remotion is **not** MIT; see the [README](../RE
   renderer);
 - the editor uses Remotion's player instead of the built-in preview.
 
-The visual differences between the two renderers that are known are listed in the
-[optional-components table](../README.md#optional-components) and in PROGRESS.md (phase O2).
+Nothing in an export needs Remotion: the ffmpeg renderer draws every graphic, caption style, transition (the light
+leak included), camera shake, the VHS scan lines, the blur behind glass panels, the multiplied highlighter and the
+moves of a video picture-in-picture. The differences between the two renderers that were measured are in PROGRESS.md
+(phase O2); the [optional-components table](../README.md#optional-components) says what each optional component is
+for.

@@ -68,11 +68,15 @@ engine (`pip install faster-whisper`, or `mlx-whisper` on Apple Silicon), restar
 `npm run doctor`. Or import captions from an SRT file: the editor's **Import SRT** button or the `import_srt` tool.
 Real Whisper transcription was not run for this release.
 
-**The export says something was "left out" or "simplified".** The default ffmpeg renderer draws everything except
-Lottie animations, and draws a few looks more simply (slide, wipe, zoom, whip and light-leak transitions become a fade;
-glass panels are not blurred). The list is in the
-[optional-components table](../README.md#optional-components). Change the edit, or install the optional Remotion
-renderer, which is **not** MIT-licensed (free for individuals and companies of up to three people, paid above that).
+**The export says something was "left out" or "simplified".** The ffmpeg renderer draws every graphic, caption style,
+transition, effect and picture-in-picture move itself. Two things remain:
+
+- **left out:** a Lottie animation, when neither the Lottie engine nor Remotion is installed. Install the Lottie engine
+  with `npm run lottie:install` (BSD-licensed, free for everyone).
+- **simplified:** a fade between two clips is drawn as a dip through black rather than a cross-fade, and a speed ramp
+  plays in short constant-speed steps (the sound is muted where the speed is not about 1×).
+
+Nothing else needs an optional component, so there is no look you have to install Remotion for.
 
 **Contact sheets have no timestamps.** Your ffmpeg has no `drawtext` filter (some Homebrew builds, for example). The
 sheets work without labels; install a full ffmpeg build to get them.
@@ -97,10 +101,11 @@ the `edit` tool's description). Latin display fonts fall back to Hind Siliguri f
 **Emoji are missing in graphics.** No emoji font is bundled. On the server, an emoji is drawn only if the system has an
 emoji font the canvas library finds; on a bare Linux machine it probably does not.
 
-**The preview looks slightly different from the export.** The built-in preview does not show LUTs and simplifies a few
-caption animations; the monitor says so. The export (and `view_frame`) is the reference. The preview was checked in a
-Chromium-based browser; Safari does not support canvas filters, so the soft blur of the "focus" caption style will be
-missing there.
+**The preview looks slightly different from the export.** The built-in preview does not show LUTs, does not blur what
+is behind a glass panel (a stat card, a growth chart, the "glass" caption style), and simplifies a few caption
+animations; the monitor says so. The export and the optional Remotion player do blur the glass panels. The export (and
+`view_frame`) is the reference. The preview was checked in a Chromium-based browser; Safari does not support canvas
+filters, so the soft blur of the "focus" caption style will be missing there.
 
 **A project from a newer Studio does not appear.** The server log says
 `… uses project format 2, but this Studio reads up to format 1`. Update Studio (`git pull`, then `npm start`). The

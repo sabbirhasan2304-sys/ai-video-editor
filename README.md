@@ -190,11 +190,11 @@ the graphics renderer draws with). This table (kept in step with `server/optiona
 | Graphics in exports, drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, shapes (arrow, circle, underline, box, highlighter, tick, cross), counters (with Bengali digits), progress bar, subscribe button, picture-in-picture frames, stat / comment / post cards, icon badges, network, growth chart | nothing extra (Node.js + ffmpeg) | - |
 | Captions burned into the picture, in all 19 caption styles (Bengali shaped correctly) | nothing extra (Node.js + ffmpeg) | - |
 | Transitions: fade, dip, flash, slide, wipe, zoom, whip and the light leak; camera shake; the VHS look with its scan lines | nothing extra (Node.js + ffmpeg) | - |
-| Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs are not shown) | nothing extra (Node.js + ffmpeg) | - |
+| Blur behind glass cards, growth charts and glass captions, and the highlighter multiplied into the picture, from a layer drawn under the graphics | nothing extra (Node.js + ffmpeg) | - |
+| Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs and the blur behind glass panels are not shown; the export draws both) | nothing extra (Node.js + ffmpeg) | - |
 | Agent "eyes": rendered frames, contact sheets, scopes, thumbnails | nothing extra (Node.js + ffmpeg) | - |
 | Timestamps printed on contact sheets | ffmpeg built with freetype/drawtext (optional) | contact sheets have no labels |
 | Lottie animations (After Effects / Bodymovin, LottieFiles) | the Lottie engine (optional, BSD, free for everyone) | shown as a labelled box in the preview, left out of exports and listed. The optional Remotion renderer draws them too |
-| The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture | Remotion (optional, not MIT) | the ffmpeg renderer draws glass panels without blur and the highlighter see-through; the export lists these. Everything else - transitions, shake, VHS, Lottie and the pop, slide and rotation of a video picture-in-picture - is drawn without Remotion |
 | Frame-exact Remotion player in the editor | Remotion (optional, not MIT) | the built-in preview |
 | Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion) | Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion | the built-in renderer draws them |
 | Storyboard workspace (a separate Remotion project you point STORYBOARD_DIR at) | Remotion (optional, not MIT) | off; the Storyboard tab says how to turn it on |
@@ -228,6 +228,10 @@ npm run remotion:install   # installs the pinned versions from remotion/package.
 npm run remotion:status
 npm run remotion:remove    # back to the default, Remotion-free setup
 ```
+
+Nothing in an export needs it. It adds the frame-exact player in the editor, the Storyboard workspace, and
+`STUDIO_GRAPHICS=remotion` for people who already use Remotion; it can also draw Lottie animations instead of the
+free Lottie engine.
 
 Restart Studio afterwards. Remotion renders in a headless Chrome that it downloads on first use; if that browser hangs,
 point `REMOTION_BROWSER` at an installed Chromium-based browser. `STUDIO_REMOTION=off` ignores an installed Remotion.

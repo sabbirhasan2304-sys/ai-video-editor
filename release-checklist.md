@@ -73,7 +73,9 @@ that only works in the development folder is not a release. Note the Node.js ver
   tests, the smoke test and the example through the official MCP client.
 - **Other MCP clients** (Claude Desktop, Cursor, VS Code and the rest).
 - **Automatic captions** (Whisper). SRT import was run instead.
-- **Remotion** rendering and Lottie, since Remotion is optional and was not installed.
+- **Remotion** rendering, since Remotion is optional and was not installed. Nothing in an export needs it.
+- **Lottie animations**, which the optional Lottie engine draws: `tests/lottie.test.ts` skips its drawing tests when
+  that engine is not installed, so check `npm run lottie:status` before reading them as a pass.
 - The README's "five minutes" was never timed on a machine with an empty npm cache.
 
 ## Tagging

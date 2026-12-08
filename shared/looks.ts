@@ -62,3 +62,13 @@ export function scanlinesCss(amount: number): string {
   const dark = `rgba(0,0,0,${SCANLINES.darkest * amount})`;
   return `repeating-linear-gradient(0deg, ${dark} 0px, ${dark} ${SCANLINES.on}px, transparent ${SCANLINES.on}px, transparent ${SCANLINES.period}px)`;
 }
+
+/**
+ * Glass panels (stat cards, growth charts, glass captions) blur the picture behind them. The canvas cannot blur
+ * what it is not drawing, so it marks the panel's shape on an under-layer and ffmpeg blurs the picture there.
+ * In pixels at 1080p; scale by `u` for other sizes.
+ */
+export const GLASS_BLUR = 18;
+
+/** The highlighter is multiplied into the picture at this strength, like a real marker pen. */
+export const HIGHLIGHT_ALPHA = 0.45;

@@ -3,16 +3,19 @@
 // export uses (shared/overlay), so titles, kinetic text, shapes, counters, cards and all caption styles look the
 // same here as in the exported file. Needs no Remotion.
 //
-// It is a close preview, not a frame-exact one: LUTs are not shown (the export applies them), and Lottie animations
-// (which only the optional Remotion renderer draws) appear as labelled boxes. When Remotion is installed the editor
-// can use the frame-exact Remotion player instead (remotion/Preview.tsx).
+// It is a close preview, not a frame-exact one: LUTs are not shown (the export applies them), the blur behind glass
+// panels is missing (see OverlayCanvas below), and Lottie animations appear as labelled boxes, because the engine that
+// draws them runs on the server. When Remotion is installed the editor can use the frame-exact Remotion player
+// instead (remotion/Preview.tsx).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {Asset, ColorGrade, Effect, Overlay, Project} from '../shared/types';
 import {layoutSegments, mergeGrade, placedZooms, projectDuration, speedAt, timelineToSource, type PlacedSegment} from '../shared/timeline';
 import {FONT_WEIGHTS, FONTS} from '../shared/fonts';
 import {shakeOffset} from '../shared/shake';
 import {leakGradientCss, leakIntensity, scanlinesCss} from '../shared/looks';
-import {drawLayerFrame, isVideoPip, layerItems, REMOTION_ONLY_TYPES} from '../shared/overlay/frame';
+import {drawLayerFrame, isVideoPip, layerItems, underPasses, REMOTION_ONLY_TYPES} from '../shared/overlay/frame';
+import {createMuted} from '../shared/overlay/mute';
+import type {UnderPass} from '../shared/overlay/graphics';
 import type {Picture} from '../shared/overlay/graphics';
 import {enterExit as sharedEnterExit} from '../shared/overlay/anim';
 import {get, set, useStore} from './store';
@@ -258,8 +261,8 @@ export function NativePreview({project, register}: {project: Project; register: 
 
         {project.brand.logoAssetId && project.brand.logoCorner !== 'none' && assets.get(project.brand.logoAssetId) && <Logo a={assets.get(project.brand.logoAssetId)!} corner={project.brand.logoCorner} u={u} />}
       </div>
-      <div className="native-badge" title="Built-in preview (no Remotion). Graphics and captions are drawn by the same code as the export; LUTs and Lottie animations are not drawn here.">
-        built-in preview{lutOn ? ' · LUT not shown' : ''}{motion.length ? ` · ${motion.length} Lottie animation${motion.length > 1 ? 's' : ''} need Remotion` : ''}
+      <div className="native-badge" title="Built-in preview (no Remotion). Graphics and captions are drawn by the same code as the export; LUTs, the blur behind glass panels and Lottie animations are not drawn here.">
+        built-in preview{lutOn ? ' · LUT not shown' : ''}{motion.length ? ` · ${motion.length} Lottie animation${motion.length > 1 ? 's' : ''} not shown here` : ''}
       </div>
     </div>
   );
@@ -442,35 +445,70 @@ function useCanvasAssets(project: Project) {
   return {images: images.current, version};
 }
 
-/** Graphics and captions, drawn by shared/overlay exactly as the export draws them. */
+/**
+ * Graphics and captions, drawn by shared/overlay exactly as the export draws them.
+ *
+ * The highlighter is drawn on its own canvas underneath, blended with multiply, which is what the export does with
+ * the layer it sends under the picture: a marker pen darkens the board instead of washing it out. The glass panels'
+ * blur is the one thing this quick preview still cannot do - the browser would have to blur the moving picture
+ * through the panel's shape. The export and the Remotion player both blur it.
+ */
 function OverlayCanvas({project, t}: {project: Project; t: number}) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const mul = useRef<HTMLCanvasElement>(null);
   const {images, version} = useCanvasAssets(project);
   const items = useMemo(() => layerItems(project, 0, Infinity), [project]);
+  const unders = useMemo(() => underPasses(project, items), [project, items]);
+  const hasMultiply = unders.includes('multiply');
+  /** one muting proxy per canvas, kept across frames: building it again every frame is pure waste */
+  const muters = useRef(new WeakMap<HTMLCanvasElement, ReturnType<typeof createMuted>>());
   const W = project.width;
   const H = project.height;
   useEffect(() => {
-    const ctx = ref.current?.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    try {
-      drawLayerFrame({ctx, W, H, u: Math.min(W, H) / 1080, fps: project.fps, brand: project.brand, images}, project, items, t);
-    } catch (e) {
-      console.warn('graphics preview', e);
-    }
-  }, [t, items, version, project, images, W, H]);
-  return <canvas ref={ref} width={W} height={H} style={{position: 'absolute', inset: 0, width: W, height: H, pointerEvents: 'none'}} />;
+    const base = {W, H, u: Math.min(W, H) / 1080, fps: project.fps, brand: project.brand, images};
+    const pass = (canvas: HTMLCanvasElement | null, under?: UnderPass) => {
+      if (!canvas) return;
+      const real = canvas.getContext('2d');
+      if (!real) return;
+      real.setTransform(1, 0, 0, 1, 0, 0);
+      real.clearRect(0, 0, W, H);
+      let m: ReturnType<typeof createMuted> | undefined;
+      if (under || hasMultiply) {
+        m = muters.current.get(canvas);
+        if (!m) {
+          m = createMuted(real as unknown as Parameters<typeof createMuted>[0]);
+          muters.current.set(canvas, m);
+        }
+      }
+      m?.setPainting(!under);
+      try {
+        drawLayerFrame({...base, ctx: (m?.ctx ?? real) as never, under, hasUnder: hasMultiply, paint: (f) => (m ? m.paint(f) : f())}, project, items, t);
+      } catch (e) {
+        console.warn('graphics preview', e);
+      } finally {
+        m?.setPainting(true);
+      }
+    };
+    pass(ref.current);
+    if (hasMultiply) pass(mul.current, 'multiply');
+  }, [t, items, version, project, images, W, H, hasMultiply]);
+  const style: React.CSSProperties = {position: 'absolute', inset: 0, width: W, height: H, pointerEvents: 'none'};
+  return (
+    <>
+      {hasMultiply ? <canvas className="under-multiply" ref={mul} width={W} height={H} style={{...style, mixBlendMode: 'multiply'}} /> : null}
+      <canvas className="graphics" ref={ref} width={W} height={H} style={style} />
+    </>
+  );
 }
 
-/** Lottie animations are drawn only by the optional Remotion renderer: show where they are, and why they are not drawn. */
+/** Lottie animations are drawn on the server (the optional Lottie engine, or Remotion): show where they are, and that this preview does not draw them. */
 function MotionPlaceholder({o, u}: {o: Overlay; u: number}) {
   const w = Math.max(0.3, Math.min(0.6, o.w ?? 0.3));
   return (
-    <div title="Lottie animations are drawn only by the optional Remotion renderer (npm run remotion:install). Exports without it leave this out." style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${w * 100}%`, transform: 'translate(-50%, -50%)', border: `${3 * u}px dashed rgba(255,255,255,.75)`, borderRadius: 12 * u, background: 'rgba(0,0,0,.35)', color: '#fff', fontFamily: 'Inter, sans-serif', fontSize: 40 * u, padding: `${14 * u}px ${18 * u}px`, textAlign: 'center', lineHeight: 1.3}}>
+    <div title="This quick preview does not draw Lottie animations. In exports they are drawn by the optional Lottie engine (npm run lottie:install, free for everyone), or by Remotion; without either, the export leaves them out and says so." style={{position: 'absolute', left: `${(o.x ?? 0.5) * 100}%`, top: `${(o.y ?? 0.5) * 100}%`, width: `${w * 100}%`, transform: 'translate(-50%, -50%)', border: `${3 * u}px dashed rgba(255,255,255,.75)`, borderRadius: 12 * u, background: 'rgba(0,0,0,.35)', color: '#fff', fontFamily: 'Inter, sans-serif', fontSize: 40 * u, padding: `${14 * u}px ${18 * u}px`, textAlign: 'center', lineHeight: 1.3}}>
       <b>{o.type}</b>
       {o.text ? `: ${String(o.text).replace(/\*/g, '').split('\n')[0].slice(0, 40)}` : ''}
-      <div style={{fontSize: 30 * u, opacity: 0.8}}>Lottie - needs Remotion</div>
+      <div style={{fontSize: 30 * u, opacity: 0.8}}>Lottie - not shown here</div>
     </div>
   );
 }

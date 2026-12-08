@@ -6,6 +6,7 @@ import {capTlToSrc, type PlacedCaption} from '../timeline';
 import {spring} from './anim';
 import {fontCss} from './fontcss';
 import {baselineIn, boxShadow, cssLinearGradient, paintText, rrect, setShadow, type Ctx, type Shadow, type TextPaint} from './text';
+import {underFill, type UnderPass} from './graphics';
 
 /** The nine original presets and the ten newer ones. */
 export const CAPTION_PRESETS = ['classic', 'karaoke', 'lime', 'stagger', 'kinetic', 'box', 'outline', 'neon', 'minimal', 'lectureBar', 'underline', 'gradient', 'shadow3d', 'reveal', 'bounce', 'duo', 'glass', 'tag', 'focus'] as const;
@@ -34,7 +35,7 @@ interface WordBox {
 }
 
 /** Draw the caption that is on screen at timeline time `t`. */
-export function drawCaption(ctx: Ctx, c: PlacedCaption, style: CaptionStyle, t: number, W: number, H: number, fps: number) {
+export function drawCaption(ctx: Ctx, c: PlacedCaption, style: CaptionStyle, t: number, W: number, H: number, fps: number, under?: {under?: UnderPass; paint?: (f: () => void) => void}) {
   const u = Math.min(W, H) / 1080;
   const preset = style.preset ?? 'classic';
   const lt = t - c.start;
@@ -264,7 +265,14 @@ export function drawCaption(ctx: Ctx, c: PlacedCaption, style: CaptionStyle, t: 
       padX = 28 * u;
       padY = 12 * u;
       container = (x, y, w, h) => {
-        // the preview also blurs the picture behind the glass; a separate graphics layer cannot
+        // the picture behind the glass is blurred by the renderer; this marks the panel's shape for it, through the
+        // same helper the glass cards use, so the mask is drawn the one way everywhere
+        if (underFill({ctx, under: under?.under, paint: under?.paint}, 'blur', () => {
+          rrect(ctx, x, y, w, h, 22 * u);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+        })) return;
         rrect(ctx, x, y, w, h, 22 * u);
         ctx.fillStyle = 'rgba(255,255,255,0.14)';
         ctx.fill();

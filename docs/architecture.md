@@ -91,9 +91,10 @@ Agents cannot watch video, so the server makes pictures and numbers for them:
    - `ffmpeg` (alias `fast`): the default, needs nothing else.
    - `remotion`: only when the optional Remotion renderer is installed; otherwise a one-line 409 error.
    - `auto`: ffmpeg, unless Remotion is installed **and** the ffmpeg plan would leave something out or simplify it.
-2. Before rendering, `planFfmpeg()` (`server/ffrender.ts`) lists what the ffmpeg renderer will leave out (`omitted`,
-   for example a Lottie animation without Remotion) or draw more simply (`approximated`). The job carries both lists,
-   and the agent and the editor show them.
+2. Before rendering, `planFfmpeg()` (`server/ffrender.ts`) lists what the ffmpeg renderer will leave out (`omitted`:
+   only a Lottie animation, when neither the Lottie engine nor Remotion is installed) or draw more simply
+   (`approximated`: a fade between clips becomes a dip through black, and a speed ramp plays in short
+   constant-speed steps). The job carries both lists, and the agent and the editor show them.
 3. The render runs as a background job on a snapshot of the project; `export_status` / `GET /api/jobs/:id` report
    progress. Exports go to `studio-data/output/` unless an `output` path is given.
 4. The result is H.264 + AAC MP4, loudness-normalised to −14 LUFS (unless `normalizeAudio` is false), and, when the
@@ -126,6 +127,6 @@ that resolves to this computer, gets 403. See [SECURITY.md](../SECURITY.md).
 ## Optional components
 
 `server/optional.mjs` decides, at start-up, whether Remotion is installed (in `remotion/node_modules`) and switched
-on, and `server/capabilities.ts` whether a Whisper engine is available. The same information drives the editor
-(features greyed out with a one-line reason), the `capabilities` tool, `npm run doctor` and the
+on, and `server/capabilities.ts` whether the Lottie engine and a Whisper engine are available. The same information
+drives the editor (features greyed out with a one-line reason), the `capabilities` tool, `npm run doctor` and the
 [optional-components table](../README.md#optional-components).
