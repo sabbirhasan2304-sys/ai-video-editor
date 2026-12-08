@@ -6,7 +6,7 @@ Studio is four programs that share one data model:
  ┌──────────────┐  stdio (MCP)  ┌──────────────┐   HTTP    ┌──────────────────────────────┐  WebSocket  ┌──────────────┐
  │ AI agent     │ ────────────► │ MCP server   │ ────────► │ Studio server                │ ◄─────────► │ Editor (web) │
  │ Claude Code, │               │ mcp/index.ts │           │ server/index.ts              │   + HTTP    │ web/*.tsx    │
- │ other client │ ◄──────────── │ 33 tools     │ ◄──────── │ projects, undo, ops, media,  │             │ React        │
+ │ other client │ ◄──────────── │ 34 tools     │ ◄──────── │ projects, undo, ops, media,  │             │ React        │
  └──────────────┘  text, images └──────────────┘   JSON,   │ analysis, rendering          │             └──────────────┘
                                                    images  └──────────────┬───────────────┘
                                                                           │ spawns
@@ -33,7 +33,7 @@ Studio is four programs that share one data model:
 |---|---|
 | `shared/` | Code used by the server **and** the browser: the data model (`types.ts`), timeline maths (`timeline.ts`: where each segment sits on the timeline, speed, mapping between timeline and source time), every edit (`ops.ts`), presets (`presets.ts`), fonts, the project-file reader (`project-file.ts`), and `overlay/`, the drawing code of the built-in graphics renderer |
 | `server/` | The Studio server: `index.ts` (HTTP API, WebSocket, projects, jobs), `config.mjs` (every setting), `prereqs.mjs` (the checks behind `npm run doctor`), `optional.mjs` (optional components and the feature table), `media.ts` (ffprobe, thumbnails, waveforms, proxies, silence and scene detection, scopes, loudness, voice clean-up), `ffrender.ts` (the ffmpeg renderer), `encoder.ts` (picks the H.264 encoder, with a libx264 fallback), `overlay/` (the server side of the graphics renderer), `render.ts` (the optional Remotion renderer), `library.ts` (generated LUTs, sound effects and music), `qa.ts` (quality check), `notes.ts` (review notes), `changes.ts` (the "what changed" lines in the activity panel), `capabilities.ts`, `storyboard.ts` (optional), `transcribe.py` (optional Whisper bridge) |
-| `mcp/` | `index.ts`: the MCP server and its 33 tools. `server.mjs`: a launcher that works from any working directory |
+| `mcp/` | `index.ts`: the MCP server and its 34 tools. `server.mjs`: a launcher that works from any working directory |
 | `web/` | The editor: React, built by Vite into `dist/`. `store.ts` holds the state and the WebSocket; `NativePreview.tsx` is the built-in preview (it draws graphics with `shared/overlay`, the same code as the export) |
 | `remotion/` | **Optional.** Remotion compositions with their own `package.json`; installed only by `npm run remotion:install` |
 | `scripts/` | `start.mjs` (`npm start`), `setup.mjs` (`npm run setup` / `doctor`), `example.ts` (`npm run example`), `smoke.ts` (`npm run smoke`), `demo-media.ts`, `gen-mcp-docs.ts`, `licenses.mjs`, `privacy-scan.mjs`, `typecheck.mjs`, and end-to-end check scripts |

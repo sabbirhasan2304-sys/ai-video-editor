@@ -29,7 +29,6 @@ export interface Caps {
   remotion: {available: boolean; installed: boolean; version: string; reason: string; enable: string; licence: string};
   whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string};
   graphics: {by: 'builtin' | 'remotion'; requested: string; note: string};
-  drawtext: {available: boolean};
   lottie: {available: boolean; version?: string; reason: string; enable: string; licence: string};
   features: {feature: string; needs: string; needsLabel: string; available: boolean; without: string; enable: string}[];
 }

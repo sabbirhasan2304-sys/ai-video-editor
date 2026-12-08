@@ -13,6 +13,7 @@ import {WebSocketServer, WebSocket} from 'ws';
 import {customAlphabet} from 'nanoid';
 import type {Activity, Asset, Locus, Project} from '../shared/types';
 import {applyOp, type Op} from '../shared/ops';
+import {reframes, subjectShots} from './reframe';
 import {capSrcToTl, emptyProject, layoutSegments, placedCaptions, placedZooms, projectDuration, sourceToTimeline, timelineToSource, fmt} from '../shared/timeline';
 import {PRESETS} from '../shared/presets';
 import {PROJECT_FORMAT_VERSION, readProject} from '../shared/project-file';
@@ -615,6 +616,69 @@ app.post(
     out.sort((a, b) => a.start - b.start);
     log(p.id, agentOf(req), `found ${out.length} silences (${out.reduce((x, r) => x + r.end - r.start, 0).toFixed(1)}s)`, {time: out[0]?.start ?? 0, lane: 'main'});
     return out;
+  }),
+);
+app.post(
+  '/api/analyze/reframe',
+  h(async (req) => {
+    const p = getProject(pid(req));
+    const agent = agentOf(req);
+    const only = req.body.segmentId as string | undefined;
+    // `split` (default true) lets a wide two-person shot become one cut per speaker, which is the only way a 9:16
+    // crop can hold both. Turn it off to keep the cuts and only move the frame.
+    const split = req.body.split !== false;
+    const target = {width: p.width, height: p.height};
+    const out: {from: number; to: number; focusX: number; focusY: number; confidence: number}[] = [];
+    const skipped: string[] = [];
+    let cuts = 0;
+
+    // Splitting changes the ids, so each clip is handled in two passes: cut it where the subject moves, then look
+    // the pieces up again by the source range they ended up with and frame each one.
+    const plan: {assetId: string; shots: Awaited<ReturnType<typeof subjectShots>>}[] = [];
+    for (const s of layoutSegments(p).filter((x) => !only || x.id === only)) {
+      const a = p.assets.find((x) => x.id === s.assetId);
+      if (!a || a.kind !== 'video') continue;
+      if (!reframes(p, a)) {
+        skipped.push(`${a.name}: already the shape of the frame, nothing is cropped away`);
+        continue;
+      }
+      const shots = await subjectShots(a.path, s.in, s.out, target);
+      if (!shots.length) {
+        skipped.push(`${a.name}: could not be read for framing`);
+        continue;
+      }
+      plan.push({assetId: s.assetId, shots});
+      if (split && shots.length > 1) {
+        const cutOps: Op[] = [];
+        for (const sh of shots.slice(1)) {
+          const t = s.start + (sh.from - s.in) / (s.speed ?? 1);
+          if (t > s.start + 0.05 && t < s.end - 0.05) cutOps.push({type: 'split_at', time: +t.toFixed(3)});
+        }
+        if (cutOps.length) {
+          runOps(p, cutOps, agent);
+          cuts += cutOps.length;
+        }
+      }
+    }
+
+    const ops: Op[] = [];
+    for (const s of layoutSegments(p).filter((x) => !only || plan.some((pl) => pl.assetId === x.assetId))) {
+      const shots = plan.find((pl) => pl.assetId === s.assetId)?.shots;
+      if (!shots) continue;
+      const mid = (s.in + s.out) / 2;
+      const sh = shots.find((x) => mid >= x.from && mid < x.to) ?? shots[0];
+      ops.push({type: 'update_segment', id: s.id, patch: {focusX: sh.x, focusY: sh.y}});
+      out.push({from: +s.start.toFixed(2), to: +s.end.toFixed(2), focusX: sh.x, focusY: sh.y, confidence: sh.confidence});
+    }
+    if (ops.length) runOps(p, ops, agent);
+    const weak = out.filter((x) => x.confidence < 0.6);
+    const note = !out.length
+      ? 'nothing needed reframing'
+      : weak.length
+        ? `${weak.length} of ${out.length} clips are framed with low confidence: look at those frames (view_frame mode=render) before trusting them.`
+        : 'every clip is framed on its subject';
+    log(p.id, agent, `framed ${out.length} clip${out.length === 1 ? '' : 's'} on the subject${cuts ? `, cutting ${cuts} time${cuts === 1 ? '' : 's'} where the speaker changes` : ''}`, {time: out[0]?.from ?? 0, lane: 'main'});
+    return {framed: out.length, cuts, clips: out, skipped, note};
   }),
 );
 app.post(

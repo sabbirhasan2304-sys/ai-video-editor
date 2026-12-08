@@ -74,7 +74,7 @@ export function checkPrereqs(cfg, opts = {}) {
     checks.push({name, ok, required: true, detail: ok ? `${ver} (${bin})` : `"${bin}" could not be run`, fix: ok ? undefined : `${hint('ffmpeg', platform)}  - or set ${name.toUpperCase()}=/path/to/${name}`});
   }
 
-  // encoders and filters the exports rely on (only when ffmpeg itself works)
+  // the encoder the exports rely on (only when ffmpeg itself works)
   if (checks.find((c) => c.name === 'ffmpeg')?.ok) {
     const enc = tryRun(cfg.ffmpeg, ['-hide_banner', '-encoders'])?.out ?? '';
     const hasEncoder = new RegExp(`\\s${cfg.videoEncoder}\\s`).test(enc);
@@ -85,9 +85,6 @@ export function checkPrereqs(cfg, opts = {}) {
       detail: hasEncoder ? 'available' : 'missing in this ffmpeg build - exports and proxies will fail',
       fix: hasEncoder ? undefined : 'install an ffmpeg build with libx264, or set FAST_ENCODER to an encoder listed by "ffmpeg -encoders"',
     });
-    const filters = tryRun(cfg.ffmpeg, ['-hide_banner', '-filters'])?.out ?? '';
-    const hasDrawtext = /\sdrawtext\s/.test(filters);
-    checks.push({name: 'ffmpeg drawtext (timestamps on contact sheets)', ok: hasDrawtext, required: false, detail: hasDrawtext ? 'available' : 'missing - contact sheets for agents are made without timestamp labels', fix: hasDrawtext ? undefined : 'install an ffmpeg build with freetype (most full builds include it)'});
   }
 
   const rem = remotionStatus(cfg);

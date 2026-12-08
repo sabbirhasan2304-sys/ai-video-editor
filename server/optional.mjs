@@ -9,7 +9,6 @@
 //     STUDIO_GRAPHICS=remotion) all graphics, for people who already use it. Nothing in an export needs it any more.
 //     It lives in remotion/node_modules and is installed only by `npm run remotion:install`.
 //   - Python with a Whisper engine makes automatic captions. Without it, captions come from an imported SRT file.
-//   - An ffmpeg build with drawtext prints timestamps on contact sheets.
 //
 // Plain JavaScript without dependencies so setup, doctor and the server can all use it.
 import fs from 'node:fs';
@@ -48,7 +47,7 @@ export function remotionStatus(cfg) {
  * The feature table: which feature needs which optional component, and what happens without it.
  * README.md shows the same table (tests/optional.test.ts keeps them in step).
  * needs: 'ffmpeg' = only the required programs and `npm install`; otherwise the optional component.
- * @type {{feature: string, needs: 'ffmpeg' | 'remotion' | 'remotionGraphics' | 'lottie' | 'whisper' | 'drawtext', without: string}[]}
+ * @type {{feature: string, needs: 'ffmpeg' | 'remotion' | 'remotionGraphics' | 'lottie' | 'whisper', without: string}[]}
  */
 export const FEATURES = [
   {feature: 'Import, cut, split, trim, reorder, undo, markers, transcript editing, silence removal, QA', needs: 'ffmpeg', without: '-'},
@@ -58,8 +57,7 @@ export const FEATURES = [
   {feature: 'Transitions: fade, dip, flash, slide, wipe, zoom, whip and the light leak; camera shake; the VHS look with its scan lines', needs: 'ffmpeg', without: '-'},
   {feature: 'Blur behind glass cards, growth charts and glass captions, and the highlighter multiplied into the picture, from a layer drawn under the graphics', needs: 'ffmpeg', without: '-'},
   {feature: 'Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs and the blur behind glass panels are not shown; the export draws both)', needs: 'ffmpeg', without: '-'},
-  {feature: 'Agent "eyes": rendered frames, contact sheets, scopes, thumbnails', needs: 'ffmpeg', without: '-'},
-  {feature: 'Timestamps printed on contact sheets', needs: 'drawtext', without: 'contact sheets have no labels'},
+  {feature: 'Agent "eyes": rendered frames, contact sheets (with timestamp labels, drawn by the built-in renderer), scopes, thumbnails', needs: 'ffmpeg', without: '-'},
   {feature: 'Lottie animations (After Effects / Bodymovin, LottieFiles)', needs: 'lottie', without: 'shown as a labelled box in the preview, left out of exports and listed. The optional Remotion renderer draws them too'},
   {feature: 'Frame-exact Remotion player in the editor', needs: 'remotion', without: 'the built-in preview'},
   {feature: 'Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion)', needs: 'remotionGraphics', without: 'the built-in renderer draws them'},
@@ -77,7 +75,6 @@ export const COMPONENTS = {
   remotionGraphics: {label: 'Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion', enable: `${REMOTION_ENABLE}; set STUDIO_GRAPHICS=remotion`},
   lottie: {label: 'the Lottie engine (optional, BSD, free for everyone)', enable: LOTTIE_ENABLE},
   whisper: {label: 'Python + a Whisper engine (optional)', enable: WHISPER_ENABLE},
-  drawtext: {label: 'ffmpeg built with freetype/drawtext (optional)', enable: 'use an ffmpeg build with freetype'},
 };
 
 /** The feature table as Markdown (README.md contains exactly this). */

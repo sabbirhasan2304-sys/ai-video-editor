@@ -1,7 +1,7 @@
 # Troubleshooting
 
 Start with **`npm run doctor`**. It checks Node.js, ffmpeg and ffprobe, the video encoder, the optional pieces
-(drawtext, Python, Whisper, Remotion) and prints a fix for each problem it finds. The server prints one clear line
+(Python, Whisper, Remotion) and prints a fix for each problem it finds. The server prints one clear line
 instead of a stack trace for the common start-up problems below.
 
 Only macOS has been tested so far (see the [README](../README.md#status)). Advice below that concerns Linux or Windows
@@ -77,9 +77,6 @@ transition, effect and picture-in-picture move itself. Two things remain:
   plays in short constant-speed steps (the sound is muted where the speed is not about 1×).
 
 Nothing else needs an optional component, so there is no look you have to install Remotion for.
-
-**Contact sheets have no timestamps.** Your ffmpeg has no `drawtext` filter (some Homebrew builds, for example). The
-sheets work without labels; install a full ffmpeg build to get them.
 
 **The export fails with an encoder error.** Studio uses `h264_videotoolbox` on macOS and `libx264` elsewhere. Some
 ffmpeg builds, for example on some Linux distributions, are built without libx264. Check with

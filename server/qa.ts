@@ -2,6 +2,7 @@
 import type {Project} from '../shared/types';
 import {layoutSegments, placedCaptions, placedZooms, projectDuration, sourceToTimeline, fmt} from '../shared/timeline';
 import * as media from './media';
+import {reframes, unframed} from './reframe';
 
 export interface QaIssue {
   severity: 'error' | 'warn' | 'info';
@@ -35,6 +36,24 @@ export async function runQa(p: Project, opts: {audio?: boolean} = {}): Promise<{
     if (outWord) issues.push({severity: 'error', time: s.end, lane: 'main', kind: 'mid-word-cut', message: `cut inside the word “${outWord.w}” (clip ends mid-word)`, fix: {type: 'update_segment', id: s.id, patch: {out: outWord.t0}}});
     const inWord = (wordsByAsset.get(next.assetId) ?? []).find((w) => next.in > w.t0 + m && next.in < w.t1 - m);
     if (inWord) issues.push({severity: 'error', time: next.start, lane: 'main', kind: 'mid-word-cut', message: `next clip starts inside the word “${inWord.w}”`, fix: {type: 'update_segment', id: next.id, patch: {in: inWord.t1}}});
+  }
+
+  // ---- framing: a clip cropped to a different shape, still anchored at the centre
+  // This is the one that makes an edit worthless without saying anything: cropping 16:9 to 9:16 keeps a third of
+  // the width, and centred that is usually the wall behind the speaker. The export succeeds, and the reel is of a
+  // curtain. Nothing else in the timeline looks at the picture, so nothing else can catch it.
+  for (const s of segs) {
+    const a = p.assets.find((x) => x.id === s.assetId);
+    if (!a || a.kind !== 'video' || !reframes(p, a) || !unframed(s)) continue;
+    const kept = Math.round((Math.min(p.width / p.height, (a.width ?? 16) / (a.height ?? 9)) / Math.max(p.width / p.height, (a.width ?? 16) / (a.height ?? 9))) * 100);
+    issues.push({
+      severity: 'warn',
+      time: s.start,
+      lane: 'main',
+      kind: 'unframed-crop',
+      message: `${a.name} is ${a.width}x${a.height} in a ${p.width}x${p.height} frame: about ${100 - kept}% of the picture is cropped away and nothing has been framed, so the subject may be outside the shot. Run auto_reframe, or set focusX/focusY yourself.`,
+      fix: {type: 'auto_reframe', segmentId: s.id},
+    });
   }
 
   // ---- captions: reading speed, length, gaps, overlap with lower thirds

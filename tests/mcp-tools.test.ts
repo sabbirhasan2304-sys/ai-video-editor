@@ -14,7 +14,8 @@ import {freePort, hasFfmpeg, startServer, waitReady} from './lib/server';
 const TOOLS = [
   'capabilities', 'studio_overview', 'review_notes', 'resolve_note', 'projects', 'import_media', 'view_frame', 'view_sheet', 'view_scope',
   'get_transcript', 'transcribe', 'import_srt', 'find_silences', 'find_scenes', 'measure_loudness', 'edit', 'remove_silences', 'undo', 'announce',
-  'get_words', 'qa_check', 'library', 'add_sfx', 'enhance_voice', 'loudness', 'presets', 'chapters', 'thumbnail', 'batch', 'batch_status',
+  'get_words', 'qa_check',
+  'auto_reframe', 'library', 'add_sfx', 'enhance_voice', 'loudness', 'presets', 'chapters', 'thumbnail', 'batch', 'batch_status',
   'create_clip', 'export_video', 'export_status',
 ];
 
@@ -137,6 +138,10 @@ test('every MCP tool works through the MCP server against a real Studio server',
     assert.ok((await call('loudness')).txt.length > 2);
     const qa = (await call('qa_check')).json();
     assert.ok(Array.isArray(qa.issues), 'QA lists issues');
+    // the clip is the same shape as the project here, so framing has nothing to do and must say so plainly
+    const fr = (await call('auto_reframe')).json();
+    assert.equal(fr.framed, 0, 'nothing is cropped away, so nothing should be reframed');
+    assert.match(String(fr.skipped?.[0] ?? ''), /shape of the frame/);
     assert.match((await call('chapters')).txt, /00:00 Intro[\s\S]*Part two/);
     await call('presets', {action: 'save', name: 'mcp-test-style', description: 'test style'});
     await call('presets', {action: 'apply', name: 'mcp-test-style'});

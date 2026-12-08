@@ -44,6 +44,24 @@ const image = async (path: string, caption: string) => {
 const agent = z.string().optional().describe('Your agent name, e.g. "cut", "zoom", "subs", "color", "brand", "qa". Shown as your cursor in the editor.');
 const project = z.string().optional().describe('Project id (defaults to the project open in the editor)');
 
+// The HTTP API answers with the whole Asset / Project, which carries the waveform (`peaks`: hundreds of numbers) and
+// the thumbnail URLs. An agent cannot use either, and they cost thousands of tokens on every import, so the MCP layer
+// returns the same short shape `studio_overview` uses. The HTTP API itself is unchanged: the editor needs the rest.
+type RawAsset = {id: string; name: string; kind: string; duration: number; width: number; height: number; fps: number; hasAudio: boolean; cleanAudio?: string};
+const assetBrief = (a: RawAsset) => ({id: a.id, name: a.name, kind: a.kind, duration: +Number(a.duration ?? 0).toFixed(2), size: `${a.width}x${a.height}`, fps: a.fps, audio: a.hasAudio, voiceEnhanced: !!a.cleanAudio});
+type RawProject = {id: string; name: string; width: number; height: number; fps: number; segments?: unknown[]; captions?: unknown[]; overlays?: unknown[]; audio?: unknown[]; assets?: RawAsset[]};
+const projectBrief = (p: RawProject) => ({
+  id: p.id,
+  name: p.name,
+  format: `${p.width}x${p.height}@${p.fps}`,
+  segments: p.segments?.length ?? 0,
+  captions: p.captions?.length ?? 0,
+  overlays: p.overlays?.length ?? 0,
+  audio: p.audio?.length ?? 0,
+  assets: (p.assets ?? []).map(assetBrief),
+  note: 'call studio_overview for the full timeline',
+});
+
 const server = new McpServer(
   {name: 'studio', version: '0.1.0'},
   {
@@ -55,6 +73,7 @@ All times in tools are TIMELINE seconds unless a parameter says "source".
 Workflow: studio_overview → look (view_sheet / view_frame / get_transcript) → edit → verify with view_frame (mode=render) → export.
 For parallel work split by responsibility and give each sub-agent its own agent name (cut, zoom, subs, color, brand, mix, motion, qa).
 Do cutting first (it moves timeline times), then zooms/overlays/audio/colour in parallel, then QA.
+If the footage is a different shape from the project (16:9 clips in a 9:16 reel, say), run \`auto_reframe\` after cutting: a centred crop of a 16:9 shot keeps about a third of the width, which is usually the wall behind the speaker, and the export will succeed with nobody in it. Then LOOK at a frame (view_frame mode=render) before going on - never ship a reel you have not seen.
 Call \`library\` to see LUTs, sounds, effects, transitions, caption presets and saved presets.
 Optional components: call \`capabilities\` once, and believe it over any assumption. Every graphic, caption style, transition, camera shake and picture-in-picture move is drawn by the built-in renderer: Remotion is NOT needed for them, so never tell the user to install it for those. Lottie animations need the free Lottie engine (\`npm run lottie:install\`). Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
   },
@@ -77,18 +96,35 @@ server.registerTool('resolve_note', {description: 'After fixing a review note, m
 
 server.registerTool(
   'projects',
-  {description: 'List projects, or open/create one. action=list|open|create', inputSchema: {action: z.enum(['list', 'open', 'create']), id: z.string().optional(), name: z.string().optional(), preset: z.string().optional()}},
+  {description: 'List projects, or open/create one. action=list|open|create; action defaults to list, so `projects` with no arguments lists them. Opening or creating returns a short summary - call studio_overview for the full timeline.', inputSchema: {action: z.enum(['list', 'open', 'create']).default('list'), id: z.string().optional(), name: z.string().optional(), preset: z.string().optional()}},
   async ({action, id, name, preset}) => {
     if (action === 'list') return text(await api('GET', '/api/projects'));
-    if (action === 'open') return text(await api('POST', `/api/projects/${id}/open`));
-    return text(await api('POST', '/api/projects', {name, preset}));
+    if (action === 'open') {
+      if (!id) throw new Error('projects action=open needs `id` (call projects with no arguments to list the projects and their ids)');
+      return text(projectBrief((await api('POST', `/api/projects/${id}/open`)) as RawProject));
+    }
+    return text(projectBrief((await api('POST', '/api/projects', {name, preset})) as RawProject));
   },
 );
 
 server.registerTool(
   'import_media',
-  {description: 'Import video/audio/image files by absolute path. addToTimeline appends videos/images to the main track (first video also sets project size/fps).', inputSchema: {paths: z.array(z.string()), addToTimeline: z.boolean().default(false), project, agent}},
-  async ({paths, addToTimeline, project, agent: a}) => text(await api('POST', '/api/import', {paths, addToTimeline, project, agent: a ?? DEFAULT_AGENT})),
+  {
+    description: 'Import video/audio/image files by absolute path. Takes `paths` (a list, or one path as a plain string) or `path` for a single file. addToTimeline appends videos/images to the main track (first video also sets project size/fps).',
+    inputSchema: {
+      paths: z.union([z.string(), z.array(z.string())]).optional().describe('absolute paths, or one absolute path as a string'),
+      path: z.string().optional().describe('one absolute path (same as paths with a single file)'),
+      addToTimeline: z.boolean().default(false),
+      project,
+      agent,
+    },
+  },
+  async ({paths, path: one, addToTimeline, project, agent: a}) => {
+    const list = (Array.isArray(paths) ? paths : paths ? [paths] : []).concat(one ? [one] : []);
+    if (!list.length) throw new Error('give `path` (one absolute file path) or `paths` (a list of absolute file paths)');
+    const assets = (await api('POST', '/api/import', {paths: list, addToTimeline, project, agent: a ?? DEFAULT_AGENT})) as RawAsset[];
+    return text(assets.map(assetBrief));
+  },
 );
 
 // ------------------------------------------------------------------ eyes
@@ -175,8 +211,17 @@ Fonts: Hind Siliguri, Anek Bangla, Baloo Da 2, Noto Sans Bengali, Noto Serif Ben
 
 server.registerTool(
   'edit',
-  {description: `Apply one or more edit ops atomically (one undo step). ${opsDoc}`, inputSchema: {ops: z.array(z.record(z.string(), z.any())).min(1), project, agent}},
-  async ({ops, project, agent: a}) => text(await api('POST', '/api/op', {ops, project, agent: a ?? DEFAULT_AGENT})),
+  {
+    // `op` as well as `ops`, and a bare object for `ops`: one change is the common case and the singular is the
+    // natural guess, so guessing it should work rather than fail with a schema error.
+    description: `Apply one or more edit ops atomically (one undo step). Pass \`ops\` (a list) or \`op\` (one). ${opsDoc}`,
+    inputSchema: {ops: z.union([z.record(z.string(), z.any()), z.array(z.record(z.string(), z.any()))]).optional(), op: z.record(z.string(), z.any()).optional(), project, agent},
+  },
+  async ({ops, op, project, agent: a}) => {
+    const list = [...(op ? [op] : []), ...(Array.isArray(ops) ? ops : ops ? [ops] : [])];
+    if (!list.length) throw new Error('give `ops` (a list of edit ops) or `op` (a single one)');
+    return text(await api('POST', '/api/op', {ops: list, project, agent: a ?? DEFAULT_AGENT}));
+  },
 );
 server.registerTool(
   'remove_silences',
@@ -210,6 +255,15 @@ server.registerTool(
   'qa_check',
   {description: 'Automatic quality check of the edit: cuts inside words, flash cuts, captions too fast/long/overlapping, graphics overlapping, soft zooms, leftover long pauses, voice/music levels. Each issue has a time and often a ready `fix` op you can pass to `edit`. Run before every export.', inputSchema: {project, agent}},
   async ({project, agent: a}) => text(await api('GET', '/api/qa' + qs({project, agent: a ?? 'qa'}))),
+);
+server.registerTool(
+  'auto_reframe',
+  {
+    description:
+      'Frame the shot on the person when the clip is a different shape from the project (16:9 footage in a 9:16 reel, and the like). Cropping 16:9 to 9:16 throws away about two thirds of the width, and the default centre is usually the wall behind the speaker - the export succeeds and the reel is of a curtain. This finds the subject in each moment, cuts the clip where the speaker changes (set split=false to keep the cuts as they are) and sets each piece\'s focus. Returns a confidence per clip; look at anything below 0.6 with view_frame mode=render. Run it after cutting and before graphics, and whenever qa_check reports `unframed-crop`.',
+    inputSchema: {segmentId: z.string().optional(), split: z.boolean().default(true), project, agent},
+  },
+  async ({segmentId, split, project, agent: a}) => text(await api('POST', '/api/analyze/reframe', {segmentId, split, project, agent: a ?? 'cut'})),
 );
 server.registerTool('library', {description: 'List LUTs, sound effects, music beds, effects, transitions, caption presets, shapes and saved presets.'}, async () => text(await api('GET', '/api/library')));
 server.registerTool(

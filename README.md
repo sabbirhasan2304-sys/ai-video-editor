@@ -1,6 +1,6 @@
 # Studio — an open-source AI video editor you drive by talking to an agent
 
-**Studio is a video editor that an AI agent (Claude, or any client of the Model Context Protocol) edits through 33 MCP
+**Studio is a video editor that an AI agent (Claude, or any client of the Model Context Protocol) edits through 34 MCP
 tools while you watch the same timeline in your browser and edit alongside it.**
 
 Say *"cut the pauses, caption it, zoom on the speaker at 0:12, grade it warm and export"* — the agent does it on a
@@ -167,8 +167,9 @@ Studio and were not run again for this release.
 | Area | What you get | Checked |
 |---|---|---|
 | **Timeline** | Magnetic main track; split (S), trim, ripple-cut an I/O range (X), drag to reorder, snapping, markers and chapters, 200-step undo; lanes for graphics, B-roll, video, zoom, captions, music and sound effects | tests, example, browser check |
-| **Agents** | 33 MCP tools: look (rendered frames, contact sheets, scopes, transcript), analyse (silences, scenes, loudness), edit (one `edit` tool with 35 operations), QA, export. Each agent has its own cursor and activity line in the editor. Review notes: pin a note on a frame, send it to the agent, check its fix | tests (every MCP tool, including the review-note tools), example; the review-notes UI in the editor *not re-checked* |
+| **Agents** | 34 MCP tools: look (rendered frames, contact sheets, scopes, transcript), analyse (silences, scenes, loudness), edit (one `edit` tool with 35 operations), QA, export. Each agent has its own cursor and activity line in the editor. Review notes: pin a note on a frame, send it to the agent, check its fix | tests (every MCP tool, including the review-note tools), example; the review-notes UI in the editor *not re-checked* |
 | **Cutting** | Silence removal, transcript editing (select words to cut them), filler-word removal, speed 0.25–4× and eased speed ramps (7 presets) | tests, check scripts, example; transcript editing in the editor *not re-checked* |
+| **Reframing** | Turning wide footage into a reel: Studio finds the person in the shot, cuts where the speaker changes and frames each piece on them, instead of cropping the middle and keeping the wall. The quality check says so when a clip is cropped and nobody has framed it | tests (the framed crop is measured against a centred one), checked by hand on real footage |
 | **Captions** | SRT import and export; automatic captions with an optional Whisper engine; 19 caption styles; Bengali text shaped correctly (checked against HarfBuzz) | tests, example (SRT); Whisper not run |
 | **Graphics** | Drawn by the built-in renderer: title card, lower third, text animations (fade, pop, slide, typewriter, word by word), kinetic typography, self-drawing arrow / circle / underline / box / highlighter / tick / cross, counters (Bengali digits too), progress bar, subscribe button, stat / comment / post cards, icon badges, network and growth scenes, picture-in-picture | tests, example, Remotion comparison |
 | **Zoom and effects** | Eased zooms anchored to the footage (they follow cuts), Ken Burns, camera shake, blur, black and white, sepia, grain, glow, RGB split, punch-in, cinema bars, mirror, VHS; transitions fade, dip, flash, slide, wipe, zoom, whip and light leak — all of them drawn by ffmpeg | tests, check scripts |
@@ -192,8 +193,7 @@ the graphics renderer draws with). This table (kept in step with `server/optiona
 | Transitions: fade, dip, flash, slide, wipe, zoom, whip and the light leak; camera shake; the VHS look with its scan lines | nothing extra (Node.js + ffmpeg) | - |
 | Blur behind glass cards, growth charts and glass captions, and the highlighter multiplied into the picture, from a layer drawn under the graphics | nothing extra (Node.js + ffmpeg) | - |
 | Editor preview: cuts, speed, reframe, grade, zooms, transitions, effects, B-roll, and the graphics and captions drawn by the same code as the export (LUTs and the blur behind glass panels are not shown; the export draws both) | nothing extra (Node.js + ffmpeg) | - |
-| Agent "eyes": rendered frames, contact sheets, scopes, thumbnails | nothing extra (Node.js + ffmpeg) | - |
-| Timestamps printed on contact sheets | ffmpeg built with freetype/drawtext (optional) | contact sheets have no labels |
+| Agent "eyes": rendered frames, contact sheets (with timestamp labels, drawn by the built-in renderer), scopes, thumbnails | nothing extra (Node.js + ffmpeg) | - |
 | Lottie animations (After Effects / Bodymovin, LottieFiles) | the Lottie engine (optional, BSD, free for everyone) | shown as a labelled box in the preview, left out of exports and listed. The optional Remotion renderer draws them too |
 | Frame-exact Remotion player in the editor | Remotion (optional, not MIT) | the built-in preview |
 | Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion) | Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion | the built-in renderer draws them |
@@ -257,7 +257,7 @@ folder (copy [.env.example](.env.example), which documents every setting). The o
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | How the server, the MCP server, the editor and the renderers fit together; the life of an edit and of an export |
 | [docs/project-format.md](docs/project-format.md) | The project file (format version 1), field by field, and every edit operation |
-| [docs/mcp-tools.md](docs/mcp-tools.md) | All 33 MCP tools with their parameters (generated from the code) |
+| [docs/mcp-tools.md](docs/mcp-tools.md) | All 34 MCP tools with their parameters (generated from the code) |
 | [docs/rendering.md](docs/rendering.md) | How the ffmpeg renderer and the built-in graphics renderer work, and how to add your own graphic or preset |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Problems people are likely to hit, and fixes |
 | [examples/first-edit](examples/first-edit) | The example project |

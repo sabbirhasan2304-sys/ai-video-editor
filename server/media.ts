@@ -1,11 +1,15 @@
 // ffmpeg / ffprobe helpers: probing, thumbnails, waveform peaks, frame grabs,
 // silence + scene detection, scopes. Everything an agent needs to "see" footage.
-import {spawn, spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {createCanvas, loadImage} from '@napi-rs/canvas';
 import type {Asset, AssetKind} from '../shared/types';
+import {fontCss} from '../shared/overlay/fontcss';
+import {fontMetrics, rrect, type Ctx} from '../shared/overlay/text';
 import {config} from './config.mjs';
 import {videoCodecArgs} from './encoder';
+import {registerFonts} from './overlay/fonts';
 
 export const FFMPEG = config.ffmpeg;
 export const FFPROBE = config.ffprobe;
@@ -24,13 +28,6 @@ export function run(cmd: string, args: string[], opts: {input?: Buffer} = {}): P
     });
     if (opts.input) p.stdin.end(opts.input);
   });
-}
-
-let filterList: string | null = null;
-/** Whether this ffmpeg build has a filter (e.g. drawtext needs freetype, ass needs libass). */
-export function hasFilter(name: string): boolean {
-  if (filterList === null) filterList = spawnSync(FFMPEG, ['-hide_banner', '-filters'], {encoding: 'utf8'}).stdout ?? '';
-  return new RegExp(`\\s${name}\\s`).test(filterList);
 }
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
@@ -107,23 +104,72 @@ export async function grabFrame(file: string, t: number, width = 960): Promise<B
   return stdout;
 }
 
+/** Gap between the frames of a contact sheet, in pixels. */
+const SHEET_PAD = 4;
+
+/**
+ * Print one timestamp label in the top-left corner of a cell: light text in a dark rounded pill, so it stays
+ * readable over bright and dark footage alike, small, and clear of the middle of the picture.
+ */
+function sheetLabel(ctx: Ctx, text: string, x: number, y: number, size: number) {
+  if (!text) return;
+  ctx.font = fontCss('Inter', size, 700);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const {asc, desc} = fontMetrics(ctx);
+  const padX = Math.max(3, Math.round(size * 0.45));
+  const padY = Math.max(2, Math.round(size * 0.22));
+  const inset = Math.max(3, Math.round(size * 0.35));
+  const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
+  const h = Math.ceil(asc + desc) + padY * 2;
+  ctx.fillStyle = 'rgba(0,0,0,0.82)';
+  rrect(ctx, x + inset, y + inset, w, h, Math.round(size * 0.3));
+  ctx.fill();
+  // a faint light edge, so the pill is still visible on a black frame
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x + inset + padX, y + inset + padY + asc);
+}
+
+/**
+ * Lay already-prepared frames (all `cellW` x `cellH`) out in a grid and print each label on it, as one JPEG.
+ * The labels are drawn by the same canvas renderer as the graphics (@napi-rs/canvas), so they need nothing
+ * optional from ffmpeg - builds without the freetype/drawtext filter label contact sheets just as well.
+ */
+export async function labelledTile(frames: (string | Buffer)[], labels: string[], cols: number, cellW: number, cellH: number): Promise<Buffer> {
+  registerFonts();
+  const rows = Math.max(1, Math.ceil(frames.length / cols));
+  const n = Math.min(cols, frames.length);
+  const canvas = createCanvas(n * cellW + (n - 1) * SHEET_PAD, rows * cellH + (rows - 1) * SHEET_PAD);
+  const ctx = canvas.getContext('2d') as unknown as Ctx;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const size = Math.max(11, Math.round(cellW / 18));
+  for (let i = 0; i < frames.length; i++) {
+    const x = (i % cols) * (cellW + SHEET_PAD);
+    const y = Math.floor(i / cols) * (cellH + SHEET_PAD);
+    const img = await loadImage(frames[i]);
+    ctx.drawImage(img as unknown as CanvasImageSource, x, y, cellW, cellH);
+    sheetLabel(ctx, labels[i] ?? '', x, y, size);
+  }
+  return canvas.encode('jpeg', 85);
+}
+
 /** A grid of frames between two source times, labelled with timestamps – one image an agent can read at a glance. */
 export async function contactSheet(items: {file: string; t: number; label: string}[], cols = 4, width = 360): Promise<Buffer> {
   await fs.mkdir(config.tmpDir, {recursive: true});
   const tmp = await fs.mkdtemp(path.join(config.tmpDir, 'sheet-'));
   const H = Math.round((width * 9) / 32) * 2;
   try {
+    const files = items.map((_, i) => path.join(tmp, `f${String(i).padStart(3, '0')}.jpg`));
     await Promise.all(
-      items.map((it, i) => {
-        const label = it.label.replace(/[:']/g, (c) => '\\' + c);
-        // timestamp labels need drawtext (freetype); some ffmpeg builds lack it, then the sheet has no labels
-        const text = hasFilter('drawtext') ? `,drawtext=text='${label}':x=8:y=8:fontsize=20:fontcolor=white:box=1:boxcolor=black@0.6` : '';
-        return run(FFMPEG, ['-y', '-v', 'error', '-ss', Math.max(0, it.t).toFixed(3), '-i', it.file, '-frames:v', '1', '-vf', `scale=w='trunc(min(${width}\\,iw*${H}/ih)/2)*2':h='trunc(min(${H}\\,ih*${width}/iw)/2)*2',pad=${width}:${H}:(ow-iw)/2:(oh-ih)/2${text}`, path.join(tmp, `f${String(i).padStart(3, '0')}.jpg`)]);
-      }),
+      items.map((it, i) =>
+        run(FFMPEG, ['-y', '-v', 'error', '-ss', Math.max(0, it.t).toFixed(3), '-i', it.file, '-frames:v', '1', '-vf', `scale=w='trunc(min(${width}\\,iw*${H}/ih)/2)*2':h='trunc(min(${H}\\,ih*${width}/iw)/2)*2',pad=${width}:${H}:(ow-iw)/2:(oh-ih)/2`, '-q:v', '4', files[i]]),
+      ),
     );
-    const rows = Math.ceil(items.length / cols);
-    const {stdout} = await run(FFMPEG, ['-v', 'error', '-framerate', '1', '-i', path.join(tmp, 'f%03d.jpg'), '-vf', `tile=${cols}x${rows}:padding=4:color=black`, '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '4', '-']);
-    return stdout;
+    return await labelledTile(files, items.map((it) => it.label), cols, width, H);
   } finally {
     await fs.rm(tmp, {recursive: true, force: true});
   }
