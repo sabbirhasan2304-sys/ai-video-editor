@@ -25,6 +25,9 @@ it is not installed, and Studio draws every graphic and caption without it. See 
 - [Features](#features) · [Optional components](#optional-components) · [Configuration](#configuration)
 - [Documentation](#documentation) · [Licence](#licence) · [Contributing](#contributing)
 
+New here and connecting an agent? [docs/agent-guide.md](docs/agent-guide.md) is the short version of how to drive
+Studio well: the working loop, the rules that prevent the usual bad edits, and a recipe per kind of job.
+
 ## Status
 
 Version 0.2, an early release. Be aware of what has and has not been run:
@@ -155,7 +158,8 @@ Cursor) take this shape in their MCP configuration file:
 Where that file lives, and whether the top-level key is `mcpServers` or something else, depends on the client: check its
 documentation. These clients were not tested for this release. The tools work the same in every client; the
 `.claude/` agents and slash commands are Claude Code features, but they are plain Markdown prompts you can reuse
-elsewhere. The full tool list with parameters is in [docs/mcp-tools.md](docs/mcp-tools.md).
+elsewhere. The full tool list with parameters is in [docs/mcp-tools.md](docs/mcp-tools.md), and
+[docs/agent-guide.md](docs/agent-guide.md) is how to use them well.
 
 ## Features
 
@@ -255,6 +259,7 @@ folder (copy [.env.example](.env.example), which documents every setting). The o
 
 | Document | What is in it |
 |---|---|
+| [docs/agent-guide.md](docs/agent-guide.md) | How to drive Studio well: the loop, the rules, a recipe per job (lecture, reel, captions, graphics, colour, batch), and prompts to copy |
 | [docs/architecture.md](docs/architecture.md) | How the server, the MCP server, the editor and the renderers fit together; the life of an edit and of an export |
 | [docs/project-format.md](docs/project-format.md) | The project file (format version 1), field by field, and every edit operation |
 | [docs/mcp-tools.md](docs/mcp-tools.md) | All 34 MCP tools with their parameters (generated from the code) |

@@ -75,6 +75,8 @@ For parallel work split by responsibility and give each sub-agent its own agent 
 Do cutting first (it moves timeline times), then zooms/overlays/audio/colour in parallel, then QA.
 If the footage is a different shape from the project (16:9 clips in a 9:16 reel, say), run \`auto_reframe\` after cutting: a centred crop of a 16:9 shot keeps about a third of the width, which is usually the wall behind the speaker, and the export will succeed with nobody in it. Then LOOK at a frame (view_frame mode=render) before going on - never ship a reel you have not seen.
 Call \`library\` to see LUTs, sounds, effects, transitions, caption presets and saved presets.
+Graphics go on the word that earns them, read from the transcript, and never over the face (default y ~0.62 is chest height). Captions are proofread before they go on screen - never put an unchecked automatic transcription in front of a viewer.
+Recipes per kind of job (lecture, reel, captions, graphics, colour, batch), with the mistakes each one invites, are in docs/agent-guide.md in the Studio repository.
 Optional components: call \`capabilities\` once, and believe it over any assumption. Every graphic, caption style, transition, camera shake and picture-in-picture move is drawn by the built-in renderer: Remotion is NOT needed for them, so never tell the user to install it for those. Lottie animations need the free Lottie engine (\`npm run lottie:install\`). Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
   },
 );
