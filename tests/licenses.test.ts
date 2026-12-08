@@ -82,5 +82,15 @@ test('README says near the top that nothing paid is needed and that Remotion is 
   assert.match(top, /THIRD-PARTY\.md/);
   assert.match(top, /Remotion is an optional extra with its own, non-free licence/);
   assert.match(top, /\*\*not\*\* MIT/);
-  assert.match(top, /up to three people/);
+});
+
+// The first screen carries the warning; Remotion's actual terms belong where someone is about to install it. They must
+// stay somewhere in the README, with the date they were checked, because Remotion changes its prices.
+test('Remotion\'s real terms are stated under Optional components, with the date they were checked', () => {
+  const readme = read('README.md');
+  const section = readme.slice(readme.indexOf('## Optional components'));
+  assert.ok(section, 'the Optional components section is gone');
+  assert.match(section, /up to three people/);
+  assert.match(section, /https:\/\/www\.remotion\.dev\/docs\/license/);
+  assert.match(section, /on \d{1,2} \w+ \d{4} that was \$\d+ per seat per month/, 'quote the price with the date it was checked');
 });

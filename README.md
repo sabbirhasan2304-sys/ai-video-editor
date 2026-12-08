@@ -8,24 +8,15 @@ real timeline and you watch every cut appear. Rendering is **ffmpeg**; titles, l
 counters and 19 caption styles are drawn by a **built-in graphics renderer** that needs no browser. It runs
 **locally**, on your own machine and your own files. Bengali, Arabic and other complex scripts are shaped correctly.
 
-**Licence: MIT, and no paid dependency.** Studio's code is MIT ([LICENSE](LICENSE)). Everything the default install
-needs is free for everyone, companies included: Node.js, ffmpeg, and npm packages under MIT, ISC, BSD, Apache-2.0 or
-the SIL Open Font License (every one is listed with its licence in [THIRD-PARTY.md](THIRD-PARTY.md)). No sound, LUT,
-image or font file of unclear origin is bundled.
-
-**Remotion is an optional extra with its own, non-free licence.** Studio edits, previews and exports with ffmpeg and
-draws every title, lower third, kinetic text, shape, counter, card and caption style with its own built-in graphics
-renderer (a canvas in Node, no browser). [Remotion](https://www.remotion.dev) is needed only for Lottie animations and
-a few exact looks, and it is not installed unless you run `npm run remotion:install`. Remotion is **not** MIT and not
-open source: it is free for individuals and companies of up to three people; larger companies must buy a Remotion
-Company License (on 30 Nov 2026: $25 per seat per month, or $0.01 per render with a $100 monthly minimum; see
-https://www.remotion.dev/docs/license for current terms). See [Optional components](#optional-components).
-
 ![The video `npm run example` makes: a generated test clip, cut, captioned, graded and with graphics](docs/media/demo.gif)
 
-*Above: the video that `npm run example` renders, start to finish. The footage is a test clip ffmpeg generates (a
-colour gradient, a Mandelbrot zoom and a test pattern with a timecode), so it is not real footage; the pauses were cut,
-and the captions, grade, graphics, zoom and sounds were added through the MCP tools.*
+*Above: what `npm run example` renders end to end. The footage is a test clip ffmpeg generates, so it is not
+real footage; the pauses were cut and the captions, grade, graphics, zoom and sounds were added through the tools.*
+
+**MIT, and no paid dependency.** Studio's code is MIT ([LICENSE](LICENSE)), and everything the default install needs
+is free for everyone, companies included — every package, font and sound is listed with its licence in
+[THIRD-PARTY.md](THIRD-PARTY.md). **Remotion is an optional extra with its own, non-free licence** and is **not** MIT;
+it is not installed, and Studio draws every graphic and caption without it. See [Optional components](#optional-components).
 
 ## Contents
 
@@ -215,8 +206,9 @@ get the same line from the `capabilities` tool. `npm run doctor` lists what is i
 **Whisper** (optional): install Python 3 and one engine: `pip install faster-whisper`, or `mlx-whisper` on Apple
 Silicon, or whisper.cpp with `WHISPER_CLI` and `WHISPER_CPP_MODEL`. Restart Studio.
 
-**Remotion** (optional, **not MIT**: free for individuals and companies of up to three people, paid for larger
-companies; read https://www.remotion.dev/docs/license before you install it for work):
+**Remotion** (optional, **not MIT**: free for individuals and companies of up to three people; larger companies must
+buy a Remotion Company License — on 30 Nov 2026 that was $25 per seat per month, or $0.01 per render with a $100
+monthly minimum, but the terms change, so read https://www.remotion.dev/docs/license before you install it for work):
 
 ```bash
 npm run remotion:install   # installs the pinned versions from remotion/package.json into remotion/node_modules
