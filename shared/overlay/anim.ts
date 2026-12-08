@@ -29,6 +29,27 @@ export function spring(frame: number, fps: number, cfg: SpringConfig = {}): numb
   return 1 - (env * (x0 * (zeta * w0 + wd) * Math.exp(wd * t) + x0 * (wd - zeta * w0) * Math.exp(-wd * t))) / (2 * wd);
 }
 
+/**
+ * The same spring as an ffmpeg expression, where `tv` is the expression for the current second. ffmpeg has exp, sin
+ * and cos, and the spring above is closed-form, so the two agree exactly rather than one of them approximating the
+ * other. `tv` is quantised to the frame first, because `spring` is evaluated at a frame number.
+ *
+ * Only the underdamped case (zeta < 1) is written out: every animation in Studio uses one, and anything else throws
+ * instead of quietly rendering a different curve than the preview.
+ */
+export function springExpr(tv: string, fps: number, cfg: SpringConfig = {}): string {
+  const c = cfg.damping ?? 10;
+  const k = cfg.stiffness ?? 100;
+  const m = cfg.mass ?? 1;
+  const zeta = c / (2 * Math.sqrt(k * m));
+  const w0 = Math.sqrt(k / m);
+  if (zeta >= 1) throw new Error(`springExpr: only the underdamped spring is written out as an expression (zeta ${zeta.toFixed(3)})`);
+  const w1 = w0 * Math.sqrt(1 - zeta * zeta);
+  const zw = zeta * w0;
+  const t = `(floor((${tv})*${fps}+0.5)/${fps})`;
+  return `(if(lte(${t},0),0,1-exp(-${zw}*${t})*(${zw / w1}*sin(${w1}*${t})+cos(${w1}*${t}))))`;
+}
+
 export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 export const easeOutCubic = (x: number) => 1 - Math.pow(1 - clamp01(x), 3);
 export const easeInOutCubic = (x: number) => {

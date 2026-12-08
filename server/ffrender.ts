@@ -16,6 +16,7 @@
 // planFfmpeg() says in advance exactly what the result will leave out or approximate, so the UI, the MCP tools and
 // the export job can tell the user.
 import fs from 'node:fs';
+import {springExpr} from '../shared/overlay/anim';
 import {SHAKE_HEADROOM, shakeExpr} from '../shared/shake';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
@@ -36,6 +37,8 @@ const EXACT_TRANSITIONS = new Set(['none', 'dip', 'flash', 'slide', 'wipe', 'zoo
  * movement. xfade is given a black input exactly as long as the transition, so the clip keeps its length and no
  * timeline position moves.
  */
+/** enterExit's spring, which the canvas uses for a picture-in-picture's frame and ffmpeg for the picture inside. */
+const PIP_SPRING = {damping: 14, stiffness: 160};
 const XFADE: Partial<Record<TransitionType, string>> = {
   slide: 'slideleft', // the clip comes in from the right, as translateX(100% -> 0) does in the preview
   wipe: 'wipeleft',
@@ -79,8 +82,7 @@ export function planFfmpeg(p: Project, caps: FfCaps): FfPlan {
   if (graphics === 'builtin') {
     const lottie = p.overlays.filter((o) => REMOTION_ONLY_TYPES.has(o.type));
     if (lottie.length && !caps.remotion) omitted.push(`${plural(lottie.length, 'Lottie animation')}: Lottie needs the optional Remotion renderer`);
-    const vp = p.overlays.filter((o) => isVideoPip(p, o) && ((o.animation && o.animation !== 'fade' && o.animation !== 'none') || o.rotation));
-    if (vp.length) approximated.push(`${plural(vp.length, 'video picture-in-picture')}: pop / slide shown as a fade, rotation not applied`);
+
   }
   const captions: FfPlan['captions'] = p.captionStyle.enabled && p.captions.length ? 'burned in' : 'none';
   const tr = [...new Set(segs.filter((s, i) => s.transition.duration > 0 && !EXACT_TRANSITIONS.has(s.transition.type) && !(i === 0 && s.transition.type === 'fade')).map((s) => s.transition.type))];
@@ -376,7 +378,8 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
   vl = 'base';
   const over = (src: string, x: string, y: string, a: number, b: number) => {
     const next = `o${graph.length}`;
-    graph.push(`[${vl}][${src}]overlay=x=${x}:y=${y}:eof_action=pass:enable='between(t,${n(T(a))},${n(T(b))})'[${next}]`);
+    // the positions can be expressions with commas in them (an animated picture-in-picture), so they are quoted
+    graph.push(`[${vl}][${src}]overlay=x='${x}':y='${y}':eof_action=pass:enable='between(t,${n(T(a))},${n(T(b))})'[${next}]`);
     vl = next;
   };
   const fadeAlpha = (d: number, anim?: string) => (anim === 'none' ? '' : `,fade=t=in:st=0:d=${n(Math.min(0.3, d / 3))}:alpha=1,fade=t=out:st=${n(Math.max(0, d - 0.3))}:d=${n(Math.min(0.3, d / 3))}:alpha=1`);
@@ -404,13 +407,20 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
       const cut = Math.max(0, A - o.start); // seconds of the overlay before the window
       const d = Math.min(o.end, B) - Math.max(o.start, A);
       const full = o.end - o.start;
-      const i = asset.kind === 'image' ? add('-loop', '1', '-framerate', String(FPS), '-t', n(full), '-i', asset.path) : add('-ss', n((o.in ?? 0) + cut), '-t', n(d + 0.2), '-i', asset.path);
+      // A window that opens inside the overlay's fade-in - a single frame for an agent, a partial export - used to
+      // ask ffmpeg to start a fade at a negative second, which ffmpeg refuses outright. Decode from where the fade
+      // begins instead and drop the extra afterwards, so the frame is the one the full export would have drawn.
+      const anim0 = o.animation ?? 'fade';
+      const back = anim0 === 'none' ? 0 : Math.min(cut, Math.min(0.3, full / 3));
+      const cut2 = cut - back;
+      const i = asset.kind === 'image' ? add('-loop', '1', '-framerate', String(FPS), '-t', n(full), '-i', asset.path) : add('-ss', n((o.in ?? 0) + cut2), '-t', n(d + back + 0.2), '-i', asset.path);
       const trimImg = asset.kind === 'image' ? `,trim=start=${n(cut)},setpts=PTS-STARTPTS` : '';
+      const dropBack = back > 0 ? `,trim=start=${n(back)},setpts=PTS-STARTPTS` : '';
       const label = `pic${i}`;
       if (o.type === 'broll') {
         const size = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
         // fades are computed on the full overlay, then the part before the window is dropped
-        graph.push(`[${i}:v]fps=${FPS}:start_time=0,${size},setsar=1,format=rgba${asset.kind === 'image' ? fadeAlpha(full, o.animation ?? 'fade') + trimImg : fadeAlphaWindow(full, cut, d, o.animation ?? 'fade')},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
+        graph.push(`[${i}:v]fps=${FPS}:start_time=0,${size},setsar=1,format=rgba${asset.kind === 'image' ? fadeAlpha(full, anim0) + trimImg : fadeAlphaWindow(full, cut2, d + back, anim0) + dropBack},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
         over(label, '0', '0', o.start, o.end);
       } else {
         const b = pipBox(o, W, H, u, {width: asset.width, height: asset.height});
@@ -423,8 +433,22 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
           graph.push(`[${mi}:v]format=gray,scale=${pw}:${ph}[pm${i}]`);
           v = `${v}[pv${i}];[pv${i}][pm${i}]alphamerge`;
         }
-        graph.push(`${v}${fadeAlphaWindow(full, cut, d, o.animation === 'none' ? 'none' : 'fade')},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
-        over(label, n(b.x), n(b.y), o.start, o.end);
+        // The same movement the canvas gives this picture's frame (drawPip): rotate about the middle, slide across
+        // its own width, then scale - all about the box's centre, which is why the overlay below positions by the
+        // current size `w`/`h` rather than by a fixed corner.
+        const anim = o.animation ?? 'fade';
+        const rot = ((o.rotation ?? 0) * Math.PI) / 180;
+        // inside this stream the clock starts where ffmpeg was told to seek, so the overlay's own time is t + cut
+        const sIn = springExpr(`(t+${n(cut2)})`, FPS, PIP_SPRING);
+        if (rot) v = `${v},rotate=${n(rot)}:ow='rotw(${n(rot)})':oh='roth(${n(rot)})':c=none`;
+        if (anim === 'pop') v = `${v},scale=w='max(2,iw*(0.6+0.4*${sIn}))':h='max(2,ih*(0.6+0.4*${sIn}))':eval=frame`;
+        graph.push(`${v}${fadeAlphaWindow(full, cut2, d + back, anim === 'none' ? 'none' : 'fade')}${dropBack},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
+        // in the overlay the clock is the window's, so the overlay's own time is t - its start
+        const sOut = springExpr(`(t-${n(Math.max(0, T(o.start)))})`, FPS, PIP_SPRING);
+        const slide = anim === 'slide' ? `(1-${sOut})*-1.2*${n(b.w)}` : '0';
+        const cx = `${n(b.x + b.w / 2)}+(${slide})*${n(Math.cos(rot))}`;
+        const cy = `${n(b.y + b.h / 2)}+(${slide})*${n(Math.sin(rot))}`;
+        over(label, `(${cx})-w/2`, `(${cy})-h/2`, o.start, o.end);
       }
       if (withAudio && asset.kind === 'video' && asset.hasAudio && o.muted === false) {
         graph.push(`[${i}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:${n(d)},adelay=${Math.round(Math.max(0, T(o.start)) * 1000)}:all=1[bra${i}]`);

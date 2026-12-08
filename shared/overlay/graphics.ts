@@ -4,7 +4,7 @@
 // Each function draws one overlay at `t` seconds after its start. The look follows the optional Remotion
 // compositions (remotion/graphics.tsx, remotion/Composition.tsx); differences are listed in planOverlays().
 import type {Brand, Overlay} from '../types';
-import {easeInOutCubic, easeOutCubic, enterExit, fadeOut, hasBengali, lerp, revealText, spring, toBengaliDigits} from './anim';
+import {easeInOutCubic, easeOutCubic, enterExit, fadeOut, hasBengali, lerp, revealText, spring, toBengaliDigits, type Anim} from './anim';
 import {fontCss, platform} from './fontcss';
 import {ICONS} from './icons';
 import {baselineIn, boxShadow, circleShadow, cssLinearGradient, fontMetrics, paintText, rrect, setShadow, withAlpha, wrapText, type Ctx} from './text';
@@ -439,9 +439,13 @@ export function pipBox(o: Overlay, W: number, H: number, u: number, natural: {wi
 }
 
 /** Draw `inner` (a picture) cover-fitted into a rounded box with shadow and border, rotated and animated like the preview. */
-export function drawPip(env: Env, o: Overlay, t: number, natural: {width: number; height: number}, inner: ((b: PipBox) => void) | null) {
+export function drawPip(env: Env, o: Overlay, t: number, natural: {width: number; height: number}, inner: ((b: PipBox) => void) | null, opacityAs?: Anim) {
   const {ctx, W, H, u, fps} = env;
   const fx = enterExit(o.animation ?? 'fade', t, o.end - o.start, fps);
+  // A video picture-in-picture is composited by ffmpeg under this frame. ffmpeg can match the movement exactly, but
+  // it can only fade linearly, so for those the frame fades the same linear way and only the movement is the
+  // animation's own. Otherwise the border would appear before the picture inside it.
+  if (opacityAs) fx.opacity = enterExit(opacityAs, t, o.end - o.start, fps).opacity;
   const b = pipBox(o, W, H, u, natural);
   ctx.save();
   ctx.globalAlpha = fx.opacity;

@@ -103,8 +103,9 @@ function drawOverlay(env: Env, p: Project, o: Overlay, t: number) {
       const a = p.assets.find((x) => x.id === o.assetId);
       if (!a) return;
       if (a.kind === 'video') {
-        // the moving picture is composited underneath (fade only, no rotation); the canvas draws its shadow and border
-        return drawPip(env, {...o, animation: o.animation === 'none' ? 'none' : 'fade', rotation: 0}, t, {width: a.width, height: a.height}, null);
+        // The moving picture is composited underneath by ffmpeg, which matches this frame's movement and rotation
+        // exactly; only the fade is linear on both sides (see drawPip's opacityAs).
+        return drawPip(env, o, t, {width: a.width, height: a.height}, null, o.animation === 'none' ? 'none' : 'fade');
       }
       const img = env.images.get(a.id);
       if (!img) return;
