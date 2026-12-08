@@ -24,7 +24,10 @@ test('server without Remotion: start, edit, frame, export, clear "unavailable" a
   try {
     await waitReady(s);
     for (let i = 0; i < 100 && !s.output().out.includes('renderer:'); i++) await new Promise((r) => setTimeout(r, 100));
-    assert.match(s.output().out, /renderer: ffmpeg \+ built-in graphics\./);
+    // the built-in renderer draws the graphics, and the banner says plainly that Remotion is absent. It may also
+    // name the optional Lottie engine, so the line is not pinned past that point.
+    assert.match(s.output().out, /renderer: ffmpeg \+ built-in graphics/);
+    assert.match(s.output().out, /Remotion is not installed|switched off with STUDIO_REMOTION=off/);
     const caps = (await call('GET', '/api/capabilities')).body;
     assert.equal(caps.remotion.available, false);
     assert.match(caps.remotion.reason, /not installed|STUDIO_REMOTION=off/);

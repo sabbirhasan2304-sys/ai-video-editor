@@ -56,17 +56,18 @@ Workflow: studio_overview → look (view_sheet / view_frame / get_transcript) �
 For parallel work split by responsibility and give each sub-agent its own agent name (cut, zoom, subs, color, brand, mix, motion, qa).
 Do cutting first (it moves timeline times), then zooms/overlays/audio/colour in parallel, then QA.
 Call \`library\` to see LUTs, sounds, effects, transitions, caption presets and saved presets.
-Optional components: call \`capabilities\` once. Every graphic and caption style is drawn by the built-in renderer (no Remotion needed) - only Lottie animations need the optional Remotion renderer. Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
+Optional components: call \`capabilities\` once, and believe it over any assumption. Every graphic, caption style, transition, camera shake and picture-in-picture move is drawn by the built-in renderer: Remotion is NOT needed for them, so never tell the user to install it for those. Lottie animations need the free Lottie engine (\`npm run lottie:install\`). Without a Whisper engine, \`transcribe\` is unavailable - use \`import_srt\`.`
   },
 );
 
-server.registerTool('capabilities', {description: 'What this Studio installation can do: renderer (ffmpeg + the built-in graphics renderer, plus Remotion if installed), automatic captions (Whisper) or SRT import only, and the feature table saying which feature needs which optional component. Each unavailable item has one line on why and how to enable it.'}, async () => {
-  const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; graphics: {by: string; note: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
+server.registerTool('capabilities', {description: 'What this Studio installation can do: renderer (ffmpeg + the built-in graphics renderer, plus the optional Lottie engine and Remotion if installed), automatic captions (Whisper) or SRT import only, and which of the few remaining features needs which optional component. Each unavailable item has one line on why and how to enable it. Call this before telling the user to install anything.'}, async () => {
+  const c = (await api('GET', '/api/capabilities')) as {renderer: string; remotion: {available: boolean; reason: string; enable: string}; lottie: {available: boolean; version?: string; reason: string; enable: string}; whisper: {available: boolean; engines: string[]; reason: string; enable: string; fallback: string}; graphics: {by: string; note: string}; features: {feature: string; available: boolean; needsLabel: string; without: string; enable: string}[]};
   return text({
     renderer: c.renderer,
-    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}`,
+    remotion: c.remotion.available ? 'available' : `unavailable: ${c.remotion.reason}. To enable: ${c.remotion.enable}. Needed only for the light leak, the exact VHS look and blur behind glass - do not suggest it for anything else`,
+    lottieAnimations: c.lottie.available ? `available (the free Lottie engine${c.lottie.version ? ` ${c.lottie.version}` : ''})` : `unavailable: ${c.lottie.reason}. To enable: ${c.lottie.enable} (free for everyone)`,
     automaticCaptions: c.whisper.available ? `available (${c.whisper.engines.join(', ')})` : `unavailable: ${c.whisper.reason}. Instead: ${c.whisper.fallback}`,
-    graphics: c.graphics.by === 'remotion' ? 'drawn by Remotion (STUDIO_GRAPHICS=remotion)' : `drawn by the built-in renderer (all graphics and caption styles; Lottie needs Remotion)${c.graphics.note ? `. ${c.graphics.note}` : ''}`,
+    graphics: c.graphics.by === 'remotion' ? 'drawn by Remotion (STUDIO_GRAPHICS=remotion)' : `drawn by the built-in renderer: every graphic and caption style, with no optional component${c.graphics.note ? `. ${c.graphics.note}` : ''}`,
     unavailableFeatures: c.features.filter((f) => !f.available).map((f) => `${f.feature} - needs ${f.needsLabel}; without it: ${f.without}`),
   });
 });
@@ -94,7 +95,7 @@ server.registerTool(
 server.registerTool(
   'view_frame',
   {
-    description: 'SEE one frame. mode=render shows what the export will look like (grade, zoom, captions, graphics; drawn by Remotion when installed, otherwise by the ffmpeg renderer with the built-in graphics renderer, which draws every overlay except Lottie). mode=source shows the raw footage at that timeline time. Pass asset + time to look at raw source time of an asset.',
+    description: 'SEE one frame. mode=render shows what the export will look like (grade, zoom, captions, graphics; drawn by the built-in graphics renderer, or by Remotion with STUDIO_GRAPHICS=remotion). mode=source shows the raw footage at that timeline time. Pass asset + time to look at raw source time of an asset.',
     inputSchema: {time: z.number(), mode: z.enum(['render', 'source']).default('render'), asset: z.string().optional().describe('asset id: time becomes SOURCE seconds of that asset'), project, agent},
   },
   async ({time, mode, asset, project, agent: a}) => image('/api/frame' + qs({time, mode, asset, project, agent: a ?? DEFAULT_AGENT, scale: 0.5, width: 960}), `frame @ ${time}s (${asset ? 'source of ' + asset : mode})`),
@@ -149,7 +150,7 @@ server.registerTool(
 // ------------------------------------------------------------------ hands
 const opsDoc = `Ops (all times TIMELINE seconds):
 MAIN TRACK: insert_segment{assetId,in,out,index?} (in/out SOURCE s) | update_segment{id,patch:{in?,out?,volume?,focusX?,focusY?,transition?:{type,duration}}} | delete_segment{id} | move_segment{id,index} | split_at{time} | ripple_delete{start,end,reason?} | ripple_delete_many{ranges:[{start,end}],reason?} | keep_range{start,end} | set_speed{segmentId,speed 0.25..4} | set_ramp{segmentId, preset?: speed-up-middle|slowmo-hit|ramp-up|ramp-down|whoosh-in|whoosh-out|pulse, fractions?: [[0..1 of clip, speed],...], points?: [{src,speed}]} (no preset/points = remove; smooth eased speed curve, speeds 0.1–16; split the clip first to ramp only part of it)
-  transitions (incoming, on the later clip): none|fade|dip|slide|wipe|zoom|whip|flash|leak
+  transitions (incoming, on the later clip): none|fade|dip|slide|wipe|zoom|whip|flash|leak - all drawn by ffmpeg; only leak is approximated (a fade from black) unless Remotion is installed
 EFFECTS: add_effect{segmentId|'all',effect,amount 0..1} effect = blur|bw|sepia|grain|glow|chromatic|kenburns|shake|punch|letterbox|mirror|vhs | update_effect{segmentId,id,amount} | remove_effect{segmentId,id}
 COLOUR: set_lut{lut:{id,intensity}|null,segmentId?} (ids from \`library\`; Sony S-Log3 footage → slog3-rec709 at 1.0 first) | set_color{patch:{exposure,contrast,saturation,temperature,tint,lift:{r,g,b},gamma:{r,g,b},gain:{r,g,b},vignette},segmentId?} | reset_color{segmentId?}
 ZOOM: add_zoom{start,end,x,y,scale,ease?} (x,y 0..1 point; scale 1..4) | update_zoom{id,patch} | delete_zoom{id}
@@ -166,8 +167,8 @@ OVERLAYS: add_overlay{overlay:{type,start,end,...}} | update_overlay{id,patch} |
   icons{items:[{label,icon:briefcase|user|book|users|heart|star|rocket|mic|camera|globe|trending|sparkles|target|lightbulb|play|home|graduation|building|tools, at (s after start)}],x,y,size,color} – glowing badges popping on each spoken word (lists of 2-4 things)
   network{text,subtitle,color,x,y (ring centre = the speaker's face),size (ring scale %)} – community orbit scene: speaker's face stays visible in a glowing ring, the rest darkens, people nodes orbit; 1.3-2 s; don't overlap a zoom ("community", "people", "network", "connect")
   growth{text,x,y,size,color} – growth line chart that draws upward ("opportunities", "results", "growth")
-  lottie{assetId,x,y,w} – NEEDS the optional Remotion renderer; without it it is left out (see capabilities)
-  image{assetId,x,y,w,h,radius,border,borderColor,shadow,rotation,animation} (picture-in-picture; for a video asset: fade only, no rotation) | broll{assetId,in,muted}
+  lottie{assetId,x,y,w} – a Lottie/Bodymovin JSON animation; needs the free Lottie engine (npm run lottie:install) or Remotion, and is left out of the export with a note if neither is there (see capabilities)
+  image{assetId,x,y,w,h,radius,border,borderColor,shadow,rotation,animation: none|fade|pop|slide} (picture-in-picture; a video asset animates and rotates too - frame and picture move together on the same spring) | broll{assetId,in,muted}
 AUDIO: add_audio{clip:{assetId,start,in,out,volume,fadeIn,fadeOut,duck,lane:'music'|'sfx'}} | update_audio{id,patch} | delete_audio{id}  (library sounds: use add_sfx tool)
 OTHER: set_meta{name?,width?,height?,fps?} | set_brand{patch:{primary,secondary,text,font,logoAssetId,logoCorner}} | add_marker{time,label,kind:'note'|'chapter'} | delete_marker{id} | apply_preset{name: lecture|reel|square|ad|cinematic}
 Fonts: Hind Siliguri, Anek Bangla, Baloo Da 2, Noto Sans Bengali, Noto Serif Bengali, Tiro Bangla, Galada, Mina, Atma, Inter, Bebas Neue, Anton, Montserrat, Poppins, Oswald, Fraunces, Permanent Marker (Latin fonts fall back to Hind Siliguri for Bengali).`;

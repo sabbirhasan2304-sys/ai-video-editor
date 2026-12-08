@@ -2,9 +2,11 @@
 //
 // Studio needs only Node.js and ffmpeg. Graphics and captions are drawn by the built-in overlay renderer
 // (server/overlay, a canvas from the npm package @napi-rs/canvas, MIT). Everything below is optional:
-//   - Remotion (NOT MIT: free for individuals and companies of up to three people, paid above that) renders Lottie
-//     animations, the exact versions of a few effects, and (with STUDIO_GRAPHICS=remotion) all graphics. It lives in
-//     remotion/node_modules and is installed only by `npm run remotion:install`.
+//   - The Lottie engine (canvaskit-wasm, BSD-3-Clause, free for everyone) plays Lottie animations. `npm run
+//     lottie:install`; it is out of the default install only because the WebAssembly build is about 8 MB.
+//   - Remotion (NOT MIT: free for individuals and companies of up to three people, paid above that) renders the exact
+//     versions of a few effects, Lottie animations as well, and (with STUDIO_GRAPHICS=remotion) all graphics. It lives
+//     in remotion/node_modules and is installed only by `npm run remotion:install`.
 //   - Python with a Whisper engine makes automatic captions. Without it, captions come from an imported SRT file.
 //   - An ffmpeg build with drawtext prints timestamps on contact sheets.
 //
@@ -66,6 +68,7 @@ export const FEATURES = [
 
 /** How to install the optional Lottie engine: Skia's Skottie, which ships inside canvaskit-wasm. */
 export const LOTTIE_ENABLE = 'npm run lottie:install';
+export const LOTTIE_LICENCE = 'canvaskit-wasm is BSD-3-Clause: free for everyone, companies included (https://www.npmjs.com/package/canvaskit-wasm).';
 
 export const COMPONENTS = {
   ffmpeg: {label: 'nothing extra (Node.js + ffmpeg)', enable: ''},

@@ -10,7 +10,8 @@
 //                  picture-in-picture frames and every caption style are drawn by the built-in overlay renderer
 //                  (server/overlay: a canvas, no browser) and piped into ffmpeg as raw RGBA frames on stdin;
 //                  with STUDIO_GRAPHICS=remotion and the optional Remotion renderer installed, Remotion draws the
-//                  graphics instead (the canvas then draws only the captions). Lottie always needs Remotion.
+//                  graphics instead (the canvas then draws only the captions). Lottie needs either the optional
+//                  Lottie engine (free, BSD) or Remotion.
 //   audio        - voice (or the enhanced voice), music and sound effects with fades, ducking and loudness.
 //
 // planFfmpeg() says in advance exactly what the result will leave out or approximate, so the UI, the MCP tools and

@@ -2,7 +2,7 @@
 // feature table that says which feature needs which of them. Served at GET /api/capabilities for the editor UI and
 // the MCP tools, so both can show unavailable features with one plain line on why and how to enable them.
 import {config} from './config.mjs';
-import {remotionStatus, FEATURES, COMPONENTS, WHISPER_ENABLE, REMOTION_LICENCE} from './optional.mjs';
+import {remotionStatus, FEATURES, COMPONENTS, WHISPER_ENABLE, REMOTION_LICENCE, LOTTIE_ENABLE, LOTTIE_LICENCE} from './optional.mjs';
 import {detectWhisper} from './prereqs.mjs';
 import {hasFilter} from './media';
 import {lottieDir, lottieVersion} from './overlay/lottie';
@@ -15,7 +15,7 @@ export function whisperStatus(fresh = false) {
   const w = whisperCache.v;
   const available = w.engines.length > 0;
   const reason = available ? '' : !w.python ? `Python ("${config.python}") was not found` : 'no Whisper engine is installed for Python';
-  return {available, engines: w.engines, python: w.python, reason, enable: WHISPER_ENABLE, fallback: 'import an SRT file instead (editor: Import SRT next to Auto captions; agents: the import_srt tool)'};
+  return {available, engines: w.engines, python: w.python, reason, enable: WHISPER_ENABLE, fallback: 'import an SRT file (editor: Import SRT next to Auto captions; agents: the import_srt tool)'};
 }
 
 /** One plain line for when automatic captions cannot run. */
@@ -34,10 +34,11 @@ export function capabilities() {
   const graphics = config.graphics === 'remotion' && r.available ? 'remotion' : 'builtin';
   const graphicsNote = config.graphics === 'remotion' && !r.available ? `STUDIO_GRAPHICS=remotion is set, but ${r.reason.charAt(0).toLowerCase()}${r.reason.slice(1)}: using the built-in renderer` : '';
   return {
-    renderer: graphics === 'remotion' ? 'ffmpeg + Remotion graphics' : r.available ? 'ffmpeg + built-in graphics (+ Remotion for Lottie)' : 'ffmpeg + built-in graphics',
+    renderer: graphics === 'remotion' ? 'ffmpeg + Remotion graphics' : `ffmpeg + built-in graphics${lottie ? ' + the Lottie engine' : r.available ? ' (+ Remotion for Lottie)' : ''}`,
     graphics: {by: graphics, requested: config.graphics, note: graphicsNote},
     remotion: {available: r.available, installed: r.installed, version: r.version, reason: r.reason, enable: r.enable, licence: REMOTION_LICENCE},
     whisper: w,
+    lottie: {available: lottie, version: lottieVersion(), reason: lottie ? '' : 'the Lottie engine is not installed (it is optional)', enable: LOTTIE_ENABLE, licence: LOTTIE_LICENCE},
     drawtext: {available: drawtext},
     features: FEATURES.map((f) => ({...f, needsLabel: COMPONENTS[f.needs].label, available: have[f.needs], enable: COMPONENTS[f.needs].enable})),
   };
