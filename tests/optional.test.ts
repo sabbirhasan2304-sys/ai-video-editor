@@ -62,7 +62,7 @@ function sample(): Project {
   const p = emptyProject('t', 'test');
   p.assets.push({id: 'a', name: 'a.mp4', path: '/x/a.mp4', kind: 'video', duration: 10, width: 1920, height: 1080, fps: 25, hasAudio: true});
   p.segments.push({id: 's1', assetId: 'a', in: 0, out: 5, volume: 1, focusX: 0.5, focusY: 0.5, transition: {type: 'none', duration: 0}});
-  p.segments.push({id: 's2', assetId: 'a', in: 6, out: 9, volume: 1, focusX: 0.5, focusY: 0.5, transition: {type: 'wipe', duration: 0.5}});
+  p.segments.push({id: 's2', assetId: 'a', in: 6, out: 9, volume: 1, focusX: 0.5, focusY: 0.5, transition: {type: 'leak', duration: 0.5}});
   p.overlays.push({id: 'k', type: 'kinetic', start: 1, end: 2, text: 'hey'});
   p.overlays.push({id: 't', type: 'title', start: 0, end: 1, text: 'Title'});
   p.captions.push({id: 'c', assetId: 'a', srcStart: 0, srcEnd: 2, text: 'hello'});
@@ -76,7 +76,9 @@ test('ffmpeg plan without Remotion: graphics and captions by the built-in render
   assert.equal(plan.graphics, 'builtin');
   assert.equal(plan.captions, 'burned in');
   assert.deepEqual(plan.omitted, ['1 Lottie animation: Lottie needs the optional Remotion renderer']);
-  assert.ok(plan.approximated.some((x) => x.includes('wipe')));
+  // the light leak is still a fade from black; slide, wipe, zoom and whip are drawn by ffmpeg's own xfade now
+  assert.ok(plan.approximated.some((x) => x.includes('leak')));
+  assert.ok(!plan.approximated.some((x) => /slide|wipe|zoom|whip/.test(x)), `a transition ffmpeg draws is still reported as approximated: ${plan.approximated.join('; ')}`);
   assert.ok(plan.approximated.some((x) => x.includes('highlighter')));
 });
 

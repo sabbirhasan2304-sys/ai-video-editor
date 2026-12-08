@@ -193,7 +193,7 @@ the graphics renderer draws with). This table (kept in step with `server/optiona
 | Agent "eyes": rendered frames, contact sheets, scopes, thumbnails | nothing extra (Node.js + ffmpeg) | - |
 | Timestamps printed on contact sheets | ffmpeg built with freetype/drawtext (optional) | contact sheets have no labels |
 | Lottie animations (After Effects / Bodymovin, LottieFiles) | Remotion (optional, not MIT) | shown as a labelled box in the preview, left out of exports and listed |
-| Slide, wipe, zoom, whip and light-leak transitions; the exact VHS look | Remotion (optional, not MIT) | the ffmpeg renderer uses a fade from black and grain + RGB split for VHS; the export says so |
+| The light-leak transition; the exact VHS look | Remotion (optional, not MIT) | the ffmpeg renderer uses a fade from black for the light leak and grain + RGB split for VHS; the export says so. Slide, wipe, zoom and whip are drawn by ffmpeg itself and need nothing extra |
 | The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture, pop / slide / rotation of video picture-in-picture | Remotion (optional, not MIT) | the ffmpeg renderer draws glass panels without blur, the highlighter see-through, and video pictures with a fade; the export lists these |
 | Frame-exact Remotion player in the editor | Remotion (optional, not MIT) | the built-in preview |
 | Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion) | Remotion (optional, not MIT) + STUDIO_GRAPHICS=remotion | the built-in renderer draws them |

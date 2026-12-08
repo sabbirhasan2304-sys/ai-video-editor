@@ -56,7 +56,7 @@ export const FEATURES = [
   {feature: 'Agent "eyes": rendered frames, contact sheets, scopes, thumbnails', needs: 'ffmpeg', without: '-'},
   {feature: 'Timestamps printed on contact sheets', needs: 'drawtext', without: 'contact sheets have no labels'},
   {feature: 'Lottie animations (After Effects / Bodymovin, LottieFiles)', needs: 'remotion', without: 'shown as a labelled box in the preview, left out of exports and listed'},
-  {feature: 'Slide, wipe, zoom, whip and light-leak transitions; the exact VHS look', needs: 'remotion', without: 'the ffmpeg renderer uses a fade from black and grain + RGB split for VHS; the export says so'},
+  {feature: 'The light-leak transition; the exact VHS look', needs: 'remotion', without: 'the ffmpeg renderer uses a fade from black for the light leak and grain + RGB split for VHS; the export says so. Slide, wipe, zoom and whip are drawn by ffmpeg itself and need nothing extra'},
   {feature: 'The "full (Remotion)" export engine, with the exact looks the ffmpeg renderer simplifies: background blur behind glass cards and glass captions, the highlighter multiplied into the picture, pop / slide / rotation of video picture-in-picture', needs: 'remotion', without: 'the ffmpeg renderer draws glass panels without blur, the highlighter see-through, and video pictures with a fade; the export lists these'},
   {feature: 'Frame-exact Remotion player in the editor', needs: 'remotion', without: 'the built-in preview'},
   {feature: 'Graphics in ffmpeg exports drawn by Remotion instead of the built-in renderer (for people who already use Remotion)', needs: 'remotionGraphics', without: 'the built-in renderer draws them'},

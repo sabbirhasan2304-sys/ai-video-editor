@@ -20,7 +20,7 @@ import {SHAKE_HEADROOM, shakeExpr} from '../shared/shake';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import type {Writable} from 'node:stream';
-import type {Asset, Overlay, Project} from '../shared/types';
+import type {Asset, Overlay, Project, TransitionType} from '../shared/types';
 import {layoutSegments, mergeGrade, placedCaptions, placedZooms, projectDuration, segLocalToSrc, speedOf, type PlacedSegment} from '../shared/timeline';
 import {FFMPEG} from './media';
 import {config} from './config.mjs';
@@ -29,7 +29,19 @@ import {OverlayLayer, REMOTION_ONLY_TYPES, isVideoPip, pipMaskPng} from './overl
 import {pipBox} from '../shared/overlay/graphics';
 
 // ---------------------------------------------------------------- what the renderer can do
-const EXACT_TRANSITIONS = new Set(['none', 'dip', 'flash']);
+const EXACT_TRANSITIONS = new Set(['none', 'dip', 'flash', 'slide', 'wipe', 'zoom', 'whip']);
+/**
+ * Transitions drawn by ffmpeg's own xfade, from a black source into the clip. The preview shows the same thing -
+ * the incoming clip moving in over black - so the export is no longer a dip from black where the editor showed
+ * movement. xfade is given a black input exactly as long as the transition, so the clip keeps its length and no
+ * timeline position moves.
+ */
+const XFADE: Partial<Record<TransitionType, string>> = {
+  slide: 'slideleft', // the clip comes in from the right, as translateX(100% -> 0) does in the preview
+  wipe: 'wipeleft',
+  zoom: 'zoomin',
+  whip: 'hblur', // a whip pan reads as motion blur; CSS blurs while it slides, xfade blurs horizontally
+};
 
 export interface FfCaps {
   /** the optional Remotion renderer is installed and switched on (it renders Lottie; with graphics='remotion' all graphics) */
@@ -161,7 +173,9 @@ function runsOf(p: Project, pieces: Piece[]): Run[] {
   for (const pc of pieces) {
     const last = runs[runs.length - 1];
     const prev = last?.pieces[last.pieces.length - 1];
-    const joinable = pc.asset.kind === 'video' && !pc.ramp && pc.speed === 1;
+    // a clip that opens with a transition starts a new run: the transition is drawn onto the run's own stream
+    const opensTransition = XFADE[pc.seg.transition.type] && pc.seg.transition.duration > 0 && Math.abs(pc.a - pc.seg.start) < 1e-3;
+    const joinable = pc.asset.kind === 'video' && !pc.ramp && pc.speed === 1 && !opensTransition;
     if (last && prev && joinable && !prev.ramp && prev.speed === 1 && key(prev) === key(pc) && pc.s0 >= prev.s1 - 1e-3) last.pieces.push(pc);
     else runs.push({asset: pc.asset, pieces: [pc]});
   }
@@ -210,9 +224,16 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
   const runs = runsOf(p, pieces);
   const parts: string[] = [];
   runs.forEach((r, ri) => {
-    const first = r.pieces[0];
+    const seg0 = r.pieces[0].seg;
+    const xf = XFADE[seg0.transition.type];
+    // When the render window opens in the middle of a transition - a single frame, or a partial export - the frames
+    // the transition starts from are before the window. Reach back for them and cut the extra off after the xfade,
+    // or a frame rendered on its own would show the finished clip while the export shows it still moving in.
+    const lead = xf && seg0.transition.duration > 0 && r.pieces[0].a > seg0.start + 1e-3 && r.pieces[0].a < seg0.start + seg0.transition.duration ? Math.min(r.pieces[0].a - seg0.start, r.pieces[0].s0 / Math.max(0.01, r.pieces[0].speed)) : 0;
+    const pcs: Piece[] = lead > 0 ? [{...r.pieces[0], a: r.pieces[0].a - lead, s0: r.pieces[0].s0 - lead * r.pieces[0].speed}, ...r.pieces.slice(1)] : r.pieces;
+    const first = pcs[0];
     const seg = first.seg;
-    const dur = r.pieces.reduce((x, pc) => x + (pc.b - pc.a), 0);
+    const dur = pcs.reduce((x, pc) => x + (pc.b - pc.a), 0);
     const v: string[] = [];
     let vin: number;
     let S = 0;
@@ -220,11 +241,11 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
       vin = add('-loop', '1', '-framerate', String(FPS), '-t', n(dur + 0.5), '-i', r.asset.path);
       v.push(`[${vin}:v]fps=${FPS}`);
     } else {
-      S = Math.max(0, Math.min(...r.pieces.map((pc) => pc.s0)));
-      const len = Math.max(...r.pieces.map((pc) => pc.s1)) - S + 0.2;
+      S = Math.max(0, Math.min(...pcs.map((pc) => pc.s0)));
+      const len = Math.max(...pcs.map((pc) => pc.s1)) - S + 0.2;
       vin = add('-ss', n(S), '-t', n(len), '-i', r.asset.path);
-      if (r.pieces.length > 1) {
-        const keep = r.pieces.map((pc) => `between(t,${n(pc.s0 - S)},${n(pc.s1 - S - 1e-4)})`).join('+');
+      if (pcs.length > 1) {
+        const keep = pcs.map((pc) => `between(t,${n(pc.s0 - S)},${n(pc.s1 - S - 1e-4)})`).join('+');
         v.push(`[${vin}:v]select='${keep}',setpts=N/FRAME_RATE/TB,fps=${FPS}`);
       } else {
         v.push(`[${vin}:v]trim=start=${n(first.s0 - S)}:end=${n(first.s1 - S)},setpts=(PTS-STARTPTS)/${n(first.speed)},fps=${FPS}`);
@@ -233,15 +254,24 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
     // cover the frame around the focus point (reframe)
     v.push(`scale=${RW}:${RH}:force_original_aspect_ratio=increase,crop=${RW}:${RH}:x='(iw-ow)*${n(seg.focusX)}':y='(ih-oh)*${n(seg.focusY)}',setsar=1,format=gbrp`);
     v.push(...colorFilters(p, seg, files.lutDir, `r${ri}`));
-    v.push(`format=yuv444p,tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(dur)},setpts=PTS-STARTPTS[v${ri}]`);
+    // a transition that opens this run: xfade it in from a black source exactly as long as the transition, so the
+    // run keeps its length and nothing further down the timeline moves
+    const td = xf && Math.abs(first.a - seg.start) < 1e-3 ? Math.min(seg.transition.duration, dur - 1 / FPS) : 0;
+    const out = td > 0 ? `x${ri}` : `v${ri}`;
+    v.push(`format=yuv444p,tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(dur)},setpts=PTS-STARTPTS,setsar=1[${out}]`);
     graph.push(v.join(','));
+    if (td > 0) {
+      graph.push(`color=c=black:s=${RW}x${RH}:r=${FPS}:d=${n(td)},format=yuv444p,setsar=1[b${ri}]`);
+      const cut = lead > 0 ? `,trim=start=${n(lead)},setpts=PTS-STARTPTS` : '';
+      graph.push(`[b${ri}][${out}]xfade=transition=${xf}:duration=${n(td)}:offset=0,format=yuv444p${cut}[v${ri}]`);
+    }
     parts.push(`[v${ri}]`);
     if (!withAudio) return;
     const a: string[] = [];
     const hasAudio = r.asset.kind === 'video' && r.asset.hasAudio && seg.volume > 0 && !(first.ramp && Math.abs(first.speed - 1) > 0.12);
     if (hasAudio) {
-      const ain = r.asset.cleanAudio ? add('-ss', n(S), '-t', n(Math.max(...r.pieces.map((pc) => pc.s1)) - S + 0.2), '-i', r.asset.cleanAudio) : vin;
-      if (r.pieces.length > 1) a.push(`[${ain}:a]aselect='${r.pieces.map((pc) => `between(t,${n(pc.s0 - S)},${n(pc.s1 - S - 1e-4)})`).join('+')}',asetpts=N/SR/TB`);
+      const ain = r.asset.cleanAudio ? add('-ss', n(S), '-t', n(Math.max(...pcs.map((pc) => pc.s1)) - S + 0.2), '-i', r.asset.cleanAudio) : vin;
+      if (pcs.length > 1) a.push(`[${ain}:a]aselect='${pcs.map((pc) => `between(t,${n(pc.s0 - S)},${n(pc.s1 - S - 1e-4)})`).join('+')}',asetpts=N/SR/TB`);
       else a.push(`[${ain}:a]atrim=start=${n(first.s0 - S)}:end=${n(first.s1 - S)},asetpts=PTS-STARTPTS`, ...atempo(first.speed));
       a.push(`aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${n(seg.volume)}`);
     } else {
@@ -336,7 +366,7 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
   const light: string[] = [];
   for (const s of segs) {
     const d = s.transition.duration;
-    if (s.transition.type === 'none' || d <= 0 || s.start + d <= A || s.start >= B) continue;
+    if (s.transition.type === 'none' || XFADE[s.transition.type] || d <= 0 || s.start + d <= A || s.start >= B) continue;
     const k = `between(t,${n(T(s.start))},${n(T(s.start + d))})*(1-(t-${n(T(s.start))})/${n(d)})`;
     (s.transition.type === 'flash' ? light : dark).push(k);
   }
