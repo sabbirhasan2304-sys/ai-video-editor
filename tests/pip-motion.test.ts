@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {config, ROOT} from '../server/config.mjs';
-import {ffmpegStill, planFfmpeg} from '../server/ffrender';
+import {buildGraph, ffmpegStill, planFfmpeg} from '../server/ffrender';
 import {emptyProject} from '../shared/timeline';
 import type {Asset, Overlay, Project} from '../shared/types';
 import {hasFfmpeg} from './lib/server';
@@ -92,6 +92,19 @@ test('the frame and the picture inside it shrink together: ffmpeg really scales 
   const ca = a.x0 + a.w / 2;
   const cb = b.x0 + b.w / 2;
   assert.ok(Math.abs(ca - cb) < 6, `the picture grows from ${ca.toFixed(0)} but settles at ${cb.toFixed(0)}: it is not scaling about its centre`);
+});
+
+test('the fade is applied before the pop scales the picture, never after it', () => {
+  // A popping picture changes size every frame. Since ffmpeg 9.1 the `fade` filter refuses a frame whose size
+  // changed under it ("Frame size or format changed without filter graph reinitialization") and the WHOLE export
+  // dies, not just the overlay - which is what happened on CI while every older ffmpeg went on working. The order
+  // is therefore part of the contract, and this reads it out of the graph rather than waiting for a newer ffmpeg
+  // to tell us again.
+  const p = project({animation: 'pop'} as Partial<Overlay>);
+  const {graph} = buildGraph(p, 0, 3, {gfx: [], lutDir: dir}, {caps: {remotion: false}});
+  const line = graph.split(';\n').find((l) => l.includes('eval=frame') && l.includes('fade='));
+  assert.ok(line, 'no popping picture-in-picture in the graph at all');
+  assert.ok(line.indexOf('fade=') < line.indexOf('eval=frame'), `the fade is after the size-changing scale, which ffmpeg 9.1 refuses:\n${line}`);
 });
 
 test.after(() => fs.rmSync(dir, {recursive: true, force: true}));

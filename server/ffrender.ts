@@ -484,8 +484,13 @@ export function buildGraph(p: Project, A: number, B: number, files: GraphFiles, 
         // inside this stream the clock starts where ffmpeg was told to seek, so the overlay's own time is t + cut
         const sIn = springExpr(`(t+${n(cut2)})`, FPS, PIP_SPRING);
         if (rot) v = `${v},rotate=${n(rot)}:ow='rotw(${n(rot)})':oh='roth(${n(rot)})':c=none`;
+        // The fade goes BEFORE the pop, never after it. A popping picture changes size every frame, and since
+        // ffmpeg 9.1 `fade` refuses a frame whose size changed under it ("Frame size or format changed without
+        // filter graph reinitialization"), which killed the whole export rather than one overlay. Fading first is
+        // the same picture: alpha is per-pixel, so it scales with the frame.
+        v = `${v}${fadeAlphaWindow(full, cut2, d + back, anim === 'none' ? 'none' : 'fade')}`;
         if (anim === 'pop') v = `${v},scale=w='max(2,iw*(0.6+0.4*${sIn}))':h='max(2,ih*(0.6+0.4*${sIn}))':eval=frame`;
-        graph.push(`${v}${fadeAlphaWindow(full, cut2, d + back, anim === 'none' ? 'none' : 'fade')}${dropBack},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
+        graph.push(`${v}${dropBack},setpts=PTS+${n(Math.max(0, T(o.start)))}/TB[${label}]`);
         // in the overlay the clock is the window's, so the overlay's own time is t - its start
         const sOut = springExpr(`(t-${n(Math.max(0, T(o.start)))})`, FPS, PIP_SPRING);
         const slide = anim === 'slide' ? `(1-${sOut})*-1.2*${n(b.w)}` : '0';
